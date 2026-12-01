@@ -173,3 +173,50 @@ private fun MenuItemCard(
         )
     }
 }
+
+// "Exit KD.tv?" box shown when Back is pressed while the side menu is open
+// (the app's one exit gesture, see WithRail). Before 0.24 that Back closed
+// the app at once, and testers kept leaving by accident while they only
+// meant to close the menu. "No" has focus by default, so a stray Back + OK
+// never exits; Back inside the box (Popup's own dismissOnBackPress) also
+// means "No". Same look as RowActionsMenu: title above the item cards, on
+// the same scrim.
+@Composable
+fun ExitConfirmDialog(
+    onStay: () -> Unit,
+    onExit: () -> Unit
+) {
+    val noFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { noFocus.requestFocus() }
+
+    Popup(
+        alignment = Alignment.Center,
+        onDismissRequest = onStay,
+        properties = PopupProperties(focusable = true, dismissOnClickOutside = false)
+    ) {
+        Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
+            Column(
+                modifier = Modifier.width(340.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Exit KD.tv?",
+                    style = androidx.tv.material3.MaterialTheme.typography.headlineSmall,
+                    color = MenuTextColor,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+                MenuItemCard(
+                    action = MenuAction("No, stay", onStay),
+                    readyToSelect = { true },
+                    onDismiss = {},
+                    modifier = Modifier.focusRequester(noFocus)
+                )
+                MenuItemCard(
+                    action = MenuAction("Yes, exit", onExit),
+                    readyToSelect = { true },
+                    onDismiss = {}
+                )
+            }
+        }
+    }
+}
