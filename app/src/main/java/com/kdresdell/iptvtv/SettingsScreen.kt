@@ -86,6 +86,10 @@ private fun SettingsField(
     imeAction: ImeAction,
     onImeAction: () -> Unit,
     onDirectionDown: () -> Boolean,
+    // Up to the field above. A text field otherwise keeps Up for itself
+    // (cursor to start of line), so there was no way back up to the
+    // Server URL once you were on Username - real tester report (0.24).
+    onDirectionUp: (() -> Boolean)? = null,
     isPassword: Boolean = false
 ) {
     val appColors = LocalAppColors.current
@@ -128,8 +132,12 @@ private fun SettingsField(
                     // SearchScreen.kt's SearchField - intercepted here and
                     // handed to the caller instead of doing nothing.
                     .onPreviewKeyEvent { event ->
-                        if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
+                        if (event.type != KeyEventType.KeyDown) {
+                            false
+                        } else if (event.key == Key.DirectionDown) {
                             onDirectionDown()
+                        } else if (event.key == Key.DirectionUp) {
+                            onDirectionUp?.invoke() ?: false
                         } else {
                             false
                         }
@@ -455,6 +463,11 @@ fun SettingsScreen(
                 focusRequester = usernameFocus,
                 imeAction = ImeAction.Next,
                 onImeAction = { passwordFocus.requestFocus() },
+                onDirectionUp = {
+                    serverUrlFocus.requestFocus()
+                    coroutineScope.hideKeyboardAfterNav(keyboardController)
+                    true
+                },
                 onDirectionDown = {
                     passwordFocus.requestFocus()
                     coroutineScope.hideKeyboardAfterNav(keyboardController)
@@ -473,6 +486,11 @@ fun SettingsScreen(
                     keyboardController?.hide()
                     saveFocus.requestFocus()
                 },
+                onDirectionUp = {
+                    usernameFocus.requestFocus()
+                    coroutineScope.hideKeyboardAfterNav(keyboardController)
+                    true
+                },
                 onDirectionDown = {
                     saveFocus.requestFocus()
                     coroutineScope.hideKeyboardAfterNav(keyboardController)
@@ -484,7 +502,7 @@ fun SettingsScreen(
         item {
             PrimaryActionButton(
                 text = "Save",
-                onClick = { onSave(ProviderCredentials(serverUrl.trim(), username.trim(), password)) },
+                onClick = { onSave(ProviderCredentials(serverUrl.filterNot { it.isWhitespace() }, username.trim(), password)) },
                 modifier = Modifier.focusRequester(saveFocus),
                 onDirectionDown = {
                     if (onRefreshList != null) refreshListFocus.requestFocus() else recordingToggleFocus.requestFocus()
@@ -644,6 +662,11 @@ fun SettingsScreen(
                     focusRequester = camHostFocus,
                     imeAction = ImeAction.Next,
                     onImeAction = { camUserFocus.requestFocus() },
+                    onDirectionUp = {
+                        camToggleFocus.requestFocus()
+                        coroutineScope.hideKeyboardAfterNav(keyboardController)
+                        true
+                    },
                     onDirectionDown = {
                         camUserFocus.requestFocus()
                         coroutineScope.hideKeyboardAfterNav(keyboardController)
@@ -659,6 +682,11 @@ fun SettingsScreen(
                     focusRequester = camUserFocus,
                     imeAction = ImeAction.Next,
                     onImeAction = { camPassFocus.requestFocus() },
+                    onDirectionUp = {
+                        camHostFocus.requestFocus()
+                        coroutineScope.hideKeyboardAfterNav(keyboardController)
+                        true
+                    },
                     onDirectionDown = {
                         camPassFocus.requestFocus()
                         coroutineScope.hideKeyboardAfterNav(keyboardController)
@@ -676,6 +704,11 @@ fun SettingsScreen(
                     onImeAction = {
                         keyboardController?.hide()
                         camHdFocus.requestFocus()
+                    },
+                    onDirectionUp = {
+                        camUserFocus.requestFocus()
+                        coroutineScope.hideKeyboardAfterNav(keyboardController)
+                        true
                     },
                     onDirectionDown = {
                         camHdFocus.requestFocus()

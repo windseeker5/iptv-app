@@ -193,7 +193,15 @@ class MainActivity : ComponentActivity() {
             // what fixes the Fire TV bug where audio kept playing after
             // exit: it no longer depends on whatever the OS's default back
             // behavior happens to be on a given device.
-            val onExitApp: () -> Unit = {
+            //
+            // Since 0.24 that gesture first asks "Exit KD.tv?" (No by
+            // default, see ExitConfirmDialog) - testers kept leaving the app
+            // by accident while only meaning to close the menu. Both callers
+            // (WithRail's menu and the player's own menu) go through here,
+            // so the box is shown once, at the top of the tree, below.
+            var showExitConfirm by remember { mutableStateOf(false) }
+            val onExitApp: () -> Unit = { showExitConfirm = true }
+            val exitNow: () -> Unit = {
                 livePlaybackHolder.release()
                 activity.finishAndRemoveTask()
             }
@@ -938,6 +946,12 @@ class MainActivity : ComponentActivity() {
                 if (autoRefreshing && listRefreshStep == null) {
                     AutoRefreshNotice()
                 }
+            }
+            if (showExitConfirm) {
+                ExitConfirmDialog(
+                    onStay = { showExitConfirm = false },
+                    onExit = exitNow
+                )
             }
             }
           }
