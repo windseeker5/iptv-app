@@ -85,11 +85,46 @@ data class SeriesDetails(
 )
 
 // get_vod_info's plot + rating for a movie - same idea as SeriesDetails,
-// one call covers both.
+// one call covers both. The rest feeds the movie page (MovieDetailsScreen,
+// 0.25); every field is blank when the provider doesn't send it, and the
+// page simply leaves that part out - nothing is ever made up.
 data class VodDetails(
     val description: String,
-    val rating: String
+    val rating: String,
+    val genre: String = "",
+    // Already formatted for display, e.g. "1 h 52 min".
+    val duration: String = "",
+    val releaseYear: String = "",
+    val director: String = "",
+    val cast: String = "",
+    val backdrop: String = "",
+    // YouTube video id (the provider sends either the id or a full link).
+    val trailer: String = ""
 )
+
+private val YOUTUBE_ID = Regex("(?:v=|youtu\\.be/|embed/|shorts/)([A-Za-z0-9_-]{11})")
+
+// "dQw4w9WgXcQ", "https://www.youtube.com/watch?v=dQw4w9WgXcQ" and
+// "https://youtu.be/dQw4w9WgXcQ" all give the id; anything else gives "".
+internal fun youtubeIdFrom(raw: String): String {
+    val value = raw.trim()
+    if (Regex("[A-Za-z0-9_-]{11}").matches(value)) return value
+    return YOUTUBE_ID.find(value)?.groupValues?.get(1) ?: ""
+}
+
+// "01:52:30" or 6750 seconds -> "1 h 52 min"; "" when unknown.
+// The "hh:mm:ss" text wins: on this provider duration_secs is sometimes
+// the length in MINUTES (Inception 4K-FR: "02:28:08" but secs=148, which
+// showed as "2 min"), while the text was right on every title checked.
+internal fun formatDuration(hms: String, seconds: Long): String {
+    val parts = hms.trim().split(":").mapNotNull { it.toLongOrNull() }
+    val fromText = if (parts.size == 3) parts[0] * 3600 + parts[1] * 60 + parts[2] else 0L
+    val total = fromText.takeIf { it > 0 } ?: seconds
+    if (total < 60) return ""
+    val h = total / 3600
+    val m = (total % 3600) / 60
+    return if (h > 0) "$h h ${m.toString().padStart(2, '0')} min" else "$m min"
+}
 
 data class NowPlayingInfo(
     val title: String,
@@ -452,9 +487,21 @@ class XtreamApi(private val credentials: ProviderCredentials) {
         return try {
             val body = getJson(playerApiUrl("get_vod_info", "&vod_id=$streamId"))
             val info = JSONObject(body).optJSONObject("info")
+            fun text(vararg keys: String): String =
+                keys.firstNotNullOfOrNull { k -> info?.optString(k)?.trim()?.takeIf { it.isNotBlank() && it != "null" } } ?: ""
+            val backdrop = info?.optJSONArray("backdrop_path")?.let { arr ->
+                (0 until arr.length()).map { arr.optString(it) }.firstOrNull { it.startsWith("http") }
+            } ?: text("backdrop_path").takeIf { it.startsWith("http") } ?: ""
             VodDetails(
-                description = info?.optString("plot")?.takeIf { it.isNotBlank() } ?: "",
-                rating = parseRating(info)
+                description = text("plot", "description"),
+                rating = parseRating(info),
+                genre = text("genre"),
+                duration = formatDuration(text("duration"), info?.optLong("duration_secs") ?: 0L),
+                releaseYear = text("releasedate", "release_date", "year").take(4).takeIf { it.all(Char::isDigit) && it.length == 4 } ?: "",
+                director = text("director"),
+                cast = text("cast", "actors"),
+                backdrop = backdrop,
+                trailer = youtubeIdFrom(text("youtube_trailer", "trailer"))
             )
         } catch (e: Exception) {
             VodDetails("", "")

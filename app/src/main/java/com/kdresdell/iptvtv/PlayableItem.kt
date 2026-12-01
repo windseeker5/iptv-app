@@ -10,7 +10,8 @@ import java.io.File
 // down and rebuilding the whole player screen.
 sealed class PlayableItem {
     data class Live(val channel: LiveChannel) : PlayableItem()
-    data class Vod(val movie: VodStream) : PlayableItem()
+    // fromStart: "Start over" on the movie page - ignore the saved spot.
+    data class Vod(val movie: VodStream, val fromStart: Boolean = false) : PlayableItem()
     // playlist: the whole series' episodes in order, so the player knows
     // which one comes next (auto-play, see PlayerScreen's nextUpLabel).
     data class Episode(

@@ -50,6 +50,8 @@ private sealed class Screen {
     data object Search : Screen()
     data class Channels(val category: LiveCategory) : Screen()
     data class SeriesEpisodes(val series: SeriesShow, val returnTo: Screen) : Screen()
+    // The movie page (MovieDetailsScreen) - every movie click lands here first.
+    data class MovieDetails(val movie: VodStream, val returnTo: Screen) : Screen()
     // Unifies live/VOD/episode playback under one screen (see PlayableItem)
     // instead of three separate ones - that's what lets the in-player
     // browse overlay switch what's playing without tearing down and
@@ -123,7 +125,9 @@ private fun PlayableItem.toPlayerParams(api: XtreamApi, channelDb: LiveChannelDa
             // movie no longer re-hits the network.
             val cached = withContext(Dispatchers.IO) { channelDb.getCachedVodDetails(movie.streamId) }
             val details = cached ?: api.getVodDetails(movie.streamId).also {
-                withContext(Dispatchers.IO) { channelDb.setVodDetails(movie.streamId, it) }
+                if (it.description.isNotBlank() || it.backdrop.isNotBlank()) {
+                    withContext(Dispatchers.IO) { channelDb.setVodDetails(movie.streamId, it) }
+                }
             }
             ContentDetails(details.description.ifBlank { null }, details.rating.ifBlank { null })
         }
@@ -677,7 +681,7 @@ class MainActivity : ComponentActivity() {
                                 screen = Screen.NowPlaying(PlayableItem.Live(channel), returnTo = Screen.Search)
                             },
                             onPlayVod = { movie ->
-                                screen = Screen.NowPlaying(PlayableItem.Vod(movie), returnTo = Screen.Search)
+                                screen = Screen.MovieDetails(movie, returnTo = Screen.Search)
                             },
                             onOpenEpisodes = { series -> screen = Screen.SeriesEpisodes(series, returnTo = Screen.Search) },
                             onToggleFavorite = toggleFavorite,
@@ -706,7 +710,7 @@ class MainActivity : ComponentActivity() {
                             savedSeries = savedSeries,
                             recordings = recordings,
                             onPlayMovie = { movie ->
-                                screen = Screen.NowPlaying(PlayableItem.Vod(movie), returnTo = Screen.MyVod)
+                                screen = Screen.MovieDetails(movie, returnTo = Screen.MyVod)
                             },
                             onOpenEpisodes = { series -> screen = Screen.SeriesEpisodes(series, returnTo = Screen.MyVod) },
                             onPlayRecording = { file ->
@@ -750,7 +754,7 @@ class MainActivity : ComponentActivity() {
                             isMovieSaved = isMovieSaved,
                             isSeriesSaved = isSeriesSaved,
                             onPlayMovie = { movie ->
-                                screen = Screen.NowPlaying(PlayableItem.Vod(movie), returnTo = Screen.WhatsNew)
+                                screen = Screen.MovieDetails(movie, returnTo = Screen.WhatsNew)
                             },
                             onOpenEpisodes = { series -> screen = Screen.SeriesEpisodes(series, returnTo = Screen.WhatsNew) },
                             onToggleMovieSaved = toggleMovieSaved,
@@ -806,6 +810,35 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                is Screen.MovieDetails -> {
+                    val api = remember(credentials) { XtreamApi(credentials) }
+                    val movie = currentScreen.movie
+                    var detailsState by remember(movie) { mutableStateOf<LoadState<VodDetails>>(LoadState.Loading) }
+                    LaunchedEffect(movie) {
+                        // Same on-demand cache as the player's info overlay:
+                        // the first open asks the provider, later ones are instant.
+                        val cached = withContext(Dispatchers.IO) { channelDb.getCachedVodDetails(movie.streamId) }
+                        val details = cached ?: api.getVodDetails(movie.streamId).also {
+                            // getVodDetails returns all-blank on failure; don't
+                            // cache that, so the next open tries again.
+                            if (it.description.isNotBlank() || it.backdrop.isNotBlank()) {
+                                withContext(Dispatchers.IO) { channelDb.setVodDetails(movie.streamId, it) }
+                            }
+                        }
+                        detailsState = LoadState.Success(details)
+                    }
+                    WithRail(selected = currentScreen.returnTo.toRailItem(), onSelectRail = onSelectRail, hasSettingsAlert = availableUpdate != null, onExitApp = onExitApp) {
+                        MovieDetailsScreen(
+                            movie = movie,
+                            state = detailsState,
+                            isSaved = isMovieSaved(movie.streamId),
+                            onPlay = { screen = Screen.NowPlaying(PlayableItem.Vod(movie), returnTo = currentScreen) },
+                            onStartOver = { screen = Screen.NowPlaying(PlayableItem.Vod(movie, fromStart = true), returnTo = currentScreen) },
+                            onToggleSaved = { toggleMovieSaved(movie) }
+                        )
+                    }
+                }
+
                 is Screen.NowPlaying -> {
                     val api = remember(credentials) { XtreamApi(credentials) }
                     // PlayerScreen consumes Back directly in its own
@@ -839,7 +872,8 @@ class MainActivity : ComponentActivity() {
                         else -> null
                     }
                     val resumeAt = remember(item) {
-                        watchKey?.let { (kind, id) -> WatchHistory.resumePositionMs(kind, id) } ?: 0L
+                        if ((item as? PlayableItem.Vod)?.fromStart == true) 0L
+                        else watchKey?.let { (kind, id) -> WatchHistory.resumePositionMs(kind, id) } ?: 0L
                     }
                     // The episode after this one in the series, if any.
                     val nextEpisode = (item as? PlayableItem.Episode)?.let { ep ->
