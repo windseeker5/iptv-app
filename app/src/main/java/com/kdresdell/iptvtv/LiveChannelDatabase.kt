@@ -47,7 +47,7 @@ data class ImdbScore(val rating: Double, val votes: Int, val language: String)
 // keystroke caused real ANRs on real hardware. SQLite's LIKE table scan
 // stays fast at that scale; a giant List.filter() in the JVM does not.
 class LiveChannelDatabase(context: Context) :
-    SQLiteOpenHelper(context, "live_channels.db", null, 15) {
+    SQLiteOpenHelper(context, "live_channels.db", null, 18) {
 
     // When the movie/series lists were last downloaded - What's New uses it
     // to refresh them daily (they otherwise only ever synced when empty).
@@ -74,6 +74,7 @@ class LiveChannelDatabase(context: Context) :
         createEpgWindowTable(db)
         createEpgSyncTables(db)
         createVodDetailsTable(db)
+        addVodDetailsPageColumns(db)
         createSeriesDetailsTables(db)
         createImdbRatingsTable(db)
         createWhatsMatchesTable(db)
@@ -155,6 +156,18 @@ class LiveChannelDatabase(context: Context) :
             // What's Hot / What's New lists from the KD server, matched to
             // this catalog (see WhatsLists). Filled on the next launch.
             createWhatsMatchesTable(db)
+        }
+        if (oldVersion < 16) {
+            // Movie page (0.25): genre, length, year, people, backdrop and
+            // trailer. Cache-only table, so drop the old rows - each movie
+            // re-fetches its details the next time it's opened.
+            addVodDetailsPageColumns(db)
+            db.execSQL("DELETE FROM vod_details")
+        }
+        if (oldVersion < 18) {
+            // 0.25 test builds cached movie lengths before the
+            // minutes-as-seconds fix (see formatDuration) - drop them.
+            db.execSQL("DELETE FROM vod_details")
         }
     }
 
@@ -461,20 +474,34 @@ class LiveChannelDatabase(context: Context) :
         )
     }
 
+    private val vodPageColumns = listOf("genre", "duration", "release_year", "director", "cast_list", "backdrop", "trailer")
+
+    private fun addVodDetailsPageColumns(db: SQLiteDatabase) {
+        vodPageColumns.forEach { db.execSQL("ALTER TABLE vod_details ADD COLUMN $it TEXT NOT NULL DEFAULT ''") }
+    }
+
     fun getCachedVodDetails(streamId: Int): VodDetails? {
         readableDatabase.rawQuery(
-            "SELECT description, rating FROM vod_details WHERE stream_id = ?",
+            "SELECT description, rating, genre, duration, release_year, director, cast_list, backdrop, trailer FROM vod_details WHERE stream_id = ?",
             arrayOf(streamId.toString())
-        ).use { cursor ->
-            if (!cursor.moveToFirst()) return null
-            return VodDetails(description = cursor.getString(0), rating = cursor.getString(1))
+        ).use { c ->
+            if (!c.moveToFirst()) return null
+            return VodDetails(
+                description = c.getString(0), rating = c.getString(1), genre = c.getString(2),
+                duration = c.getString(3), releaseYear = c.getString(4), director = c.getString(5),
+                cast = c.getString(6), backdrop = c.getString(7), trailer = c.getString(8)
+            )
         }
     }
 
     fun setVodDetails(streamId: Int, details: VodDetails) {
         writableDatabase.execSQL(
-            "INSERT OR REPLACE INTO vod_details (stream_id, description, rating, fetched_at) VALUES (?, ?, ?, ?)",
-            arrayOf(streamId, details.description, details.rating, System.currentTimeMillis())
+            "INSERT OR REPLACE INTO vod_details (stream_id, description, rating, genre, duration, release_year, director, cast_list, backdrop, trailer, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            arrayOf(
+                streamId, details.description, details.rating, details.genre, details.duration,
+                details.releaseYear, details.director, details.cast, details.backdrop, details.trailer,
+                System.currentTimeMillis()
+            )
         )
     }
 
