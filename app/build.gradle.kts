@@ -21,8 +21,8 @@ android {
         applicationId = "com.kdresdell.iptvtv"
         minSdk = 23
         targetSdk = 35
-        versionCode = 31
-        versionName = "0.25"
+        versionCode = 32
+        versionName = "0.26"
     }
 
     signingConfigs {

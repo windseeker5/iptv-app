@@ -297,6 +297,11 @@ fun WithRail(
     // resolves straight to the hidden rail's first item (still laid out,
     // just off-canvas) on literally every Left press.
     onDirectionLeft: (() -> Boolean)? = null,
+    // Detail pages (a movie, a series' episodes) set this: Back returns to
+    // the list you opened them from instead of opening the menu (Ken's
+    // request, 0.26 - the usual TV-app behaviour). Back while the menu
+    // itself is focused still asks "Exit KD.tv?".
+    onBack: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
     var railFocused by remember { mutableStateOf(false) }
@@ -348,7 +353,7 @@ fun WithRail(
                         // Left do the same thing everywhere outside the
                         // player, uniformly, no exceptions).
                         Key.Back -> {
-                            railFirstItemFocusRequester.requestFocus()
+                            if (onBack != null) onBack() else railFirstItemFocusRequester.requestFocus()
                             true
                         }
                         else -> false

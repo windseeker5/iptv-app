@@ -102,7 +102,12 @@ fun SearchScreen(
     onToggleFavorite: (LiveChannel) -> Unit,
     onToggleMovieSaved: (VodStream) -> Unit,
     onToggleSeriesSaved: (SeriesShow) -> Unit,
-    getCachedNowPlaying: (Int) -> NowPlayingInfo?
+    getCachedNowPlaying: (Int) -> NowPlayingInfo?,
+    // Coming back (Back) from a movie or series page opened from these
+    // results: "vod:<id>" / "series:<id>". Focus lands back on that row,
+    // not in the search box with the keyboard up (0.26).
+    returnFocusKey: String? = null,
+    onReturnFocusDone: () -> Unit = {}
 ) {
     var results by remember { mutableStateOf<List<SearchResult>>(emptyList()) }
     var isSearching by remember { mutableStateOf(false) }
@@ -111,6 +116,7 @@ fun SearchScreen(
     val focusRequester = remember { FocusRequester() }
     val firstResultFocus = remember { FocusRequester() }
     val firstHistoryFocus = remember { FocusRequester() }
+    val returnFocus = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
     val coroutineScope = rememberCoroutineScope()
 
@@ -118,7 +124,7 @@ fun SearchScreen(
     // field and pop the keyboard - no reason to make the user navigate to
     // it and press select first.
     LaunchedEffect(syncState) {
-        if (syncState is LoadState.Success) {
+        if (syncState is LoadState.Success && returnFocusKey == null) {
             focusRequester.requestFocus()
             keyboardController?.show()
         }
@@ -165,6 +171,35 @@ fun SearchScreen(
         headerCount = listOf(liveResults, vodResults, seriesResults).count { it.isNotEmpty() },
         wrapUpFromFirst = false
     )
+
+    // Lazy-list position of the row to come back to (each non-empty
+    // section has one header item ahead of its rows), or -1.
+    val liveBlock = if (liveResults.isNotEmpty()) 1 + liveResults.size else 0
+    val vodBlock = if (vodResults.isNotEmpty()) 1 + vodResults.size else 0
+    val returnIndex = when {
+        returnFocusKey == null -> -1
+        returnFocusKey.startsWith("vod:") -> vodResults.indexOfFirst { "vod:${it.movie.streamId}" == returnFocusKey }
+            .let { if (it < 0) -1 else liveBlock + 1 + it }
+        returnFocusKey.startsWith("series:") -> seriesResults.indexOfFirst { "series:${it.series.seriesId}" == returnFocusKey }
+            .let { if (it < 0) -1 else liveBlock + vodBlock + 1 + it }
+        else -> -1
+    }
+    LaunchedEffect(results) {
+        if (returnFocusKey == null || results.isEmpty()) return@LaunchedEffect
+        if (returnIndex >= 0) {
+            resultWrap.listState.scrollToItem(returnIndex)
+            androidx.compose.runtime.withFrameNanos { }
+            try {
+                returnFocus.requestFocus()
+            } catch (e: IllegalStateException) {
+                firstResultFocus.requestFocus()
+            }
+        } else {
+            firstResultFocus.requestFocus()
+        }
+        keyboardController?.hide()
+        onReturnFocusDone()
+    }
 
     Column(
         modifier = Modifier
@@ -368,7 +403,9 @@ fun SearchScreen(
                                 isSaved = isMovieSaved(result.movie.streamId),
                                 onPlay = { onPlayVod(result.movie) },
                                 onToggleSaved = { onToggleMovieSaved(result.movie) },
-                                playCardModifier = firstItemModifier.then(resultWrap.itemModifier(liveResults.size + index))
+                                playCardModifier = firstItemModifier
+                                    .then(if (returnFocusKey == "vod:${result.movie.streamId}") Modifier.focusRequester(returnFocus) else Modifier)
+                                    .then(resultWrap.itemModifier(liveResults.size + index))
                             )
                         }
                     }
@@ -382,7 +419,9 @@ fun SearchScreen(
                                 isSaved = isSeriesSaved(result.series.seriesId),
                                 onOpenEpisodes = { onOpenEpisodes(result.series) },
                                 onToggleSaved = { onToggleSeriesSaved(result.series) },
-                                playCardModifier = firstItemModifier.then(resultWrap.itemModifier(liveResults.size + vodResults.size + index))
+                                playCardModifier = firstItemModifier
+                                    .then(if (returnFocusKey == "series:${result.series.seriesId}") Modifier.focusRequester(returnFocus) else Modifier)
+                                    .then(resultWrap.itemModifier(liveResults.size + vodResults.size + index))
                             )
                         }
                     }

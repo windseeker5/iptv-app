@@ -262,6 +262,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
             var searchQuery by remember { mutableStateOf("") }
+            // Row to re-focus when Back returns to Search from a movie or
+            // series page (see SearchScreen.returnFocusKey).
+            var searchReturnKey by remember { mutableStateOf<String?>(null) }
             // Computed once, at cold start: launch straight into the last
             // watched channel if it's still among the favorites, otherwise
             // the first favorite in guide order, otherwise the Favorites
@@ -681,13 +684,19 @@ class MainActivity : ComponentActivity() {
                                 screen = Screen.NowPlaying(PlayableItem.Live(channel), returnTo = Screen.Search)
                             },
                             onPlayVod = { movie ->
+                                searchReturnKey = "vod:${movie.streamId}"
                                 screen = Screen.MovieDetails(movie, returnTo = Screen.Search)
                             },
-                            onOpenEpisodes = { series -> screen = Screen.SeriesEpisodes(series, returnTo = Screen.Search) },
+                            onOpenEpisodes = { series ->
+                                searchReturnKey = "series:${series.seriesId}"
+                                screen = Screen.SeriesEpisodes(series, returnTo = Screen.Search)
+                            },
                             onToggleFavorite = toggleFavorite,
                             onToggleMovieSaved = toggleMovieSaved,
                             onToggleSeriesSaved = toggleSeriesSaved,
-                            getCachedNowPlaying = { id -> channelDb.getCachedNowPlaying(id) }
+                            getCachedNowPlaying = { id -> channelDb.getCachedNowPlaying(id) },
+                            returnFocusKey = searchReturnKey,
+                            onReturnFocusDone = { searchReturnKey = null }
                         )
                     }
                 }
@@ -790,7 +799,7 @@ class MainActivity : ComponentActivity() {
                             LoadState.Error(e.message ?: "Unknown error")
                         }
                     }
-                    WithRail(selected = null, onSelectRail = onSelectRail, hasSettingsAlert = availableUpdate != null, onExitApp = onExitApp) {
+                    WithRail(selected = null, onSelectRail = onSelectRail, hasSettingsAlert = availableUpdate != null, onExitApp = onExitApp, onBack = { screen = currentScreen.returnTo }) {
                         SeriesEpisodesScreen(
                             seriesName = currentScreen.series.name,
                             seriesCover = currentScreen.series.cover,
@@ -827,7 +836,7 @@ class MainActivity : ComponentActivity() {
                         }
                         detailsState = LoadState.Success(details)
                     }
-                    WithRail(selected = currentScreen.returnTo.toRailItem(), onSelectRail = onSelectRail, hasSettingsAlert = availableUpdate != null, onExitApp = onExitApp) {
+                    WithRail(selected = currentScreen.returnTo.toRailItem(), onSelectRail = onSelectRail, hasSettingsAlert = availableUpdate != null, onExitApp = onExitApp, onBack = { screen = currentScreen.returnTo }) {
                         MovieDetailsScreen(
                             movie = movie,
                             state = detailsState,
