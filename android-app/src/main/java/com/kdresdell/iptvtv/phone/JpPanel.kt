@@ -1,7 +1,5 @@
 package com.kdresdell.iptvtv.phone
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,25 +16,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 // Ask JP from Search (see JpClient.kt): while the search starts with "JP",
 // this shows instead of the results. One card in JP's own colour, then a row
@@ -64,10 +53,8 @@ fun JpUiState.question(): String? = when (this) {
 @Composable
 fun JpSearchPanel(
     question: String,
-    connected: Boolean,
     state: JpUiState,
     onAsk: () -> Unit,
-    onOpenSettings: () -> Unit,
     liveFavorites: List<LiveChannel>,
     vodFavorites: List<VodStream>,
     seriesFavorites: List<SeriesShow>,
@@ -79,7 +66,6 @@ fun JpSearchPanel(
     val answered = state as? JpUiState.Answered
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val (label, text, onClick) = when {
-            !connected -> Triple("JP", AnnotatedString("To ask JP, connect this phone first: Settings › JP."), onOpenSettings)
             state is JpUiState.Asking -> Triple("JP", AnnotatedString("Looking it up… back in a few seconds."), null)
             answered != null -> Triple("JP", boldMarkdown(answered.reply), null)
             state is JpUiState.Failed -> Triple("JP", AnnotatedString("${state.message} Tap to try again."), onAsk)
@@ -137,76 +123,4 @@ internal fun boldMarkdown(text: String): AnnotatedString = buildAnnotatedString 
     parts.forEachIndexed { i, part ->
         if (i % 2 == 1 && i < parts.size - 1) withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(part) } else append(part)
     }
-}
-
-// Settings › JP: connect this phone to an OMT account with a code. The phone
-// has a browser, so "Open the page" fills the code in for you.
-@Composable
-fun JpSettingsContent(jpClient: JpClient, jpName: String?, onJpNameChange: (String?) -> Unit) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var pairing by remember { mutableStateOf<JpPairing?>(null) }
-    var expired by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(pairing) {
-        val current = pairing ?: return@LaunchedEffect
-        while (true) {
-            delay(3000)
-            when (val status = runCatching { jpClient.pollPairing(current.poll) }.getOrNull()) {
-                is JpPairStatus.Connected -> {
-                    pairing = null
-                    onJpNameChange(status.name)
-                    return@LaunchedEffect
-                }
-                JpPairStatus.Expired -> {
-                    pairing = null
-                    expired = true
-                    return@LaunchedEffect
-                }
-                else -> Unit
-            }
-        }
-    }
-    Text(
-        if (jpName != null) {
-            "Connected as $jpName. In Search, start with “JP” to ask a question, like “JP where's the Océanic game?”"
-        } else {
-            "Ask JP from Search: start your search with “JP”, like “JP where's the Océanic game?” First, connect this phone to your OMT account."
-        },
-        style = MaterialTheme.typography.bodyMedium
-    )
-    val current = pairing
-    when {
-        jpName != null -> OutlinedButton(onClick = { jpClient.disconnect(); onJpNameChange(null) }) { Text("Disconnect") }
-        current != null -> {
-            Text("Type this code on ${current.url} (log in first), or open the page:", style = MaterialTheme.typography.bodyMedium)
-            Text(
-                current.code.chunked(3).joinToString(" "),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = {
-                    val page = Uri.parse("https://${current.url}?code=${current.code}")
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, page)) }
-                }) { Text("Open the page") }
-                OutlinedButton(onClick = { pairing = null }) { Text("Cancel") }
-            }
-            Text("Waiting for the code… it works for 10 minutes.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        else -> Button(onClick = {
-            error = null
-            scope.launch {
-                expired = false
-                pairing = try {
-                    jpClient.startPairing("KD.tv phone (${android.os.Build.MODEL})")
-                } catch (e: Exception) {
-                    error = "Couldn't reach omt.dresdell.com: ${e.message ?: e.javaClass.simpleName}"
-                    null
-                }
-            }
-        }) { Text(if (expired) "The code ran out: get a new one" else "Connect JP") }
-    }
-    error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
 }

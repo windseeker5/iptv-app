@@ -78,9 +78,7 @@ fun SearchScreen(
     onPlay: (NowPlaying) -> Unit,
     onOpenSeries: (SeriesShow) -> Unit,
     // Ask JP: a search starting with "JP" goes to JP instead (JpClient.kt).
-    jpConnected: Boolean = false,
-    onAskJp: suspend (String) -> JpUiState = { JpUiState.Failed(it, "JP isn't available here.") },
-    onOpenSettings: () -> Unit = {}
+    onAskJp: suspend (String) -> JpUiState = { JpUiState.Failed(it, "JP isn't available here.") }
 ) {
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<SearchResult>>(emptyList()) }
@@ -112,7 +110,7 @@ fun SearchScreen(
     }
     val askJp: () -> Unit = ask@{
         val question = jpQuestion
-        if (question.isNullOrBlank() || !jpConnected || jpState is JpUiState.Asking) return@ask
+        if (question.isNullOrBlank() || jpState is JpUiState.Asking) return@ask
         jpState = JpUiState.Asking(question)
         recordSearch()
         keyboard?.hide()
@@ -180,7 +178,7 @@ fun SearchScreen(
             singleLine = true,
             shape = RoundedCornerShape(28.dp),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { if (jpQuestion != null && jpConnected) askJp() else closeKeyboard() }),
+            keyboardActions = KeyboardActions(onSearch = { if (jpQuestion != null) askJp() else closeKeyboard() }),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
@@ -188,10 +186,8 @@ fun SearchScreen(
         if (jpQuestion != null) {
             JpSearchPanel(
                 question = jpQuestion,
-                connected = jpConnected,
                 state = jpState,
                 onAsk = askJp,
-                onOpenSettings = onOpenSettings,
                 liveFavorites = liveFavorites,
                 vodFavorites = vodFavorites,
                 seriesFavorites = seriesFavorites,
