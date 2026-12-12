@@ -78,7 +78,9 @@ fun SearchScreen(
     onPlay: (NowPlaying) -> Unit,
     onOpenSeries: (SeriesShow) -> Unit,
     // Ask JP: a search starting with "JP" goes to JP instead (JpClient.kt).
-    onAskJp: suspend (String) -> JpUiState = { JpUiState.Failed(it, "JP isn't available here.") }
+    onAskJp: suspend (String) -> JpUiState = { JpUiState.Failed(it, "JP isn't available here.") },
+    // JP's voice: "let me check" when you ask, then the answer read aloud.
+    jpVoice: JpVoice? = null
 ) {
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<SearchResult>>(emptyList()) }
@@ -106,18 +108,27 @@ fun SearchScreen(
     val latestQuery by rememberUpdatedState(query)
     val scope = rememberCoroutineScope()
     LaunchedEffect(jpQuestion) {
-        if (jpState.question() != jpQuestion) jpState = JpUiState.Idle
+        if (jpState.question() != jpQuestion) {
+            jpState = JpUiState.Idle
+            jpVoice?.stop()
+        }
     }
+    // Leaving Search: JP stops talking.
+    androidx.compose.runtime.DisposableEffect(jpVoice) { onDispose { jpVoice?.stop() } }
     val askJp: () -> Unit = ask@{
         val question = jpQuestion
         if (question.isNullOrBlank() || jpState is JpUiState.Asking) return@ask
         jpState = JpUiState.Asking(question)
+        jpVoice?.checking(question)
         recordSearch()
         keyboard?.hide()
         focusManager.clearFocus()
         scope.launch {
             val result = onAskJp(question)
-            if (JpTrigger.question(latestQuery) == question) jpState = result
+            if (JpTrigger.question(latestQuery) == question) {
+                jpState = result
+                if (result is JpUiState.Answered) jpVoice?.say(result.voiceUrl)
+            }
         }
     }
 

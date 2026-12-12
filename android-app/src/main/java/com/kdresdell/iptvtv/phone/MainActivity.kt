@@ -420,6 +420,7 @@ private fun HomeTabs(
     // Ask JP from Search (JpClient.kt), with this phone's IPTV login.
     val context = LocalContext.current
     val jpClient = remember { JpClient(context) }
+    val jpVoice = rememberJpVoice()
     // JP's answer, with what it points to looked up in the local catalog. A
     // game's event channel can be newer than this phone's list: kept by id.
     val askJp: suspend (String) -> JpUiState = { question ->
@@ -431,7 +432,7 @@ private fun HomeTabs(
                         ?: if (item.kind == "live") SearchResult.Live(LiveChannel(item.id, item.name, "")) else null
                 }
             }
-            JpUiState.Answered(question, answer.reply.ifBlank { "JP had no answer." }, items)
+            JpUiState.Answered(question, answer.reply.ifBlank { "JP had no answer." }, items, answer.voiceUrl)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: JpNotAllowedException) {
@@ -576,7 +577,8 @@ private fun HomeTabs(
                     onRefresh = onRefresh,
                     onPlay = onPlay,
                     onOpenSeries = onOpenSeries,
-                    onAskJp = askJp
+                    onAskJp = askJp,
+                    jpVoice = jpVoice
                 )
                 Section.MY_TV -> MyTvScreen(
                     favorites = liveFavorites,
