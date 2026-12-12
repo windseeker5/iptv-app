@@ -616,4 +616,31 @@ class CatalogDatabase(context: Context) : SQLiteOpenHelper(context, "catalog.db"
 
         return results
     }
+
+    // Ask JP: the channel, movie or series an answer points to, by its id.
+    fun findById(kind: String, id: Int): SearchResult? {
+        val args = arrayOf(id.toString())
+        return when (kind) {
+            "live" -> readableDatabase.rawQuery(
+                "SELECT stream_id, name, category_id, stream_icon, epg_channel_id FROM live_channels WHERE stream_id = ?", args
+            ).use { c ->
+                if (c.moveToFirst()) {
+                    SearchResult.Live(LiveChannel(c.getInt(0), c.getString(1) ?: "", c.getString(2) ?: "", c.getString(3) ?: "", c.getString(4) ?: ""))
+                } else null
+            }
+            "movie" -> readableDatabase.rawQuery(
+                "SELECT stream_id, name, category_id, stream_icon, container_extension FROM vod_streams WHERE stream_id = ?", args
+            ).use { c ->
+                if (c.moveToFirst()) {
+                    SearchResult.Vod(VodStream(c.getInt(0), c.getString(1) ?: "", c.getString(2) ?: "", c.getString(3) ?: "", c.getString(4) ?: "mp4"))
+                } else null
+            }
+            "series" -> readableDatabase.rawQuery(
+                "SELECT series_id, name, category_id, cover FROM series WHERE series_id = ?", args
+            ).use { c ->
+                if (c.moveToFirst()) SearchResult.Series(SeriesShow(c.getInt(0), c.getString(1) ?: "", c.getString(2) ?: "", c.getString(3) ?: "")) else null
+            }
+            else -> null
+        }
+    }
 }

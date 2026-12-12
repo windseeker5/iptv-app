@@ -38,6 +38,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +56,7 @@ import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 // Search runs against the local catalog DB (already synced), like the TV
@@ -73,7 +76,11 @@ fun SearchScreen(
     lastRefreshLabel: String,
     onRefresh: () -> Unit,
     onPlay: (NowPlaying) -> Unit,
-    onOpenSeries: (SeriesShow) -> Unit
+    onOpenSeries: (SeriesShow) -> Unit,
+    // Ask JP: a search starting with "JP" goes to JP instead (JpClient.kt).
+    jpConnected: Boolean = false,
+    onAskJp: suspend (String) -> JpUiState = { JpUiState.Failed(it, "JP isn't available here.") },
+    onOpenSettings: () -> Unit = {}
 ) {
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<SearchResult>>(emptyList()) }
@@ -95,8 +102,29 @@ fun SearchScreen(
         focusManager.clearFocus()
     }
 
+    // "JP ..." asks JP; anything else is the normal search.
+    val jpQuestion = JpTrigger.question(query)
+    var jpState by remember { mutableStateOf<JpUiState>(JpUiState.Idle) }
+    val latestQuery by rememberUpdatedState(query)
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(jpQuestion) {
+        if (jpState.question() != jpQuestion) jpState = JpUiState.Idle
+    }
+    val askJp: () -> Unit = ask@{
+        val question = jpQuestion
+        if (question.isNullOrBlank() || !jpConnected || jpState is JpUiState.Asking) return@ask
+        jpState = JpUiState.Asking(question)
+        recordSearch()
+        keyboard?.hide()
+        focusManager.clearFocus()
+        scope.launch {
+            val result = onAskJp(question)
+            if (JpTrigger.question(latestQuery) == question) jpState = result
+        }
+    }
+
     LaunchedEffect(query) {
-        if (query.isBlank()) {
+        if (query.isBlank() || jpQuestion != null) {
             results = emptyList()
             searchedQuery = ""
             return@LaunchedEffect
@@ -129,7 +157,7 @@ fun SearchScreen(
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            placeholder = { Text("Search live TV, movies, series") },
+            placeholder = { Text("Search, or start with “JP” to ask") },
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
             // Tapping the glass (or the keyboard's Search key) closes the
             // keyboard - results already update as you type.
@@ -140,7 +168,7 @@ fun SearchScreen(
                             Icon(Icons.Filled.Clear, contentDescription = "Clear search")
                         }
                     }
-                    IconButton(onClick = closeKeyboard) {
+                    IconButton(onClick = { if (jpQuestion != null) askJp() else closeKeyboard() }) {
                         Icon(
                             Icons.Filled.Search,
                             contentDescription = "Search",
@@ -152,12 +180,26 @@ fun SearchScreen(
             singleLine = true,
             shape = RoundedCornerShape(28.dp),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { closeKeyboard() }),
+            keyboardActions = KeyboardActions(onSearch = { if (jpQuestion != null && jpConnected) askJp() else closeKeyboard() }),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
         )
-        if (searchedQuery.isNotBlank()) {
+        if (jpQuestion != null) {
+            JpSearchPanel(
+                question = jpQuestion,
+                connected = jpConnected,
+                state = jpState,
+                onAsk = askJp,
+                onOpenSettings = onOpenSettings,
+                liveFavorites = liveFavorites,
+                vodFavorites = vodFavorites,
+                seriesFavorites = seriesFavorites,
+                onToggleLiveFavorite = onToggleLiveFavorite,
+                onToggleMovieFavorite = onToggleMovieFavorite,
+                onToggleSeriesFavorite = onToggleSeriesFavorite
+            )
+        } else if (searchedQuery.isNotBlank()) {
             SearchSummary(results)
         }
         if (query.isBlank() && history.isNotEmpty()) {
