@@ -215,9 +215,8 @@ class MainActivity : ComponentActivity() {
             val lastWatchedStore = remember { LastWatchedStore(context) }
             val searchHistoryStore = remember { SearchHistoryStore(context) }
             val vodFavoritesStore = remember { VodFavoritesStore(context) }
-            // Ask JP from Search (JpClient.kt): whose account this TV asks as.
+            // Ask JP from Search (JpClient.kt), with this TV's IPTV login.
             val jpClient = remember { JpClient(context) }
-            var jpName by remember { mutableStateOf(jpClient.connectedName) }
             var credentials by remember { mutableStateOf(prefs.load()) }
             val cameraPrefs = remember { CameraPrefs(context) }
             var camera by remember { mutableStateOf(cameraPrefs.load()) }
@@ -329,7 +328,7 @@ class MainActivity : ComponentActivity() {
             // event channel can be newer than this TV's list: kept by its id.
             val askJp: suspend (String) -> JpUiState = { question ->
                 try {
-                    val answer = jpClient.ask(question)
+                    val answer = jpClient.ask(question, credentials)
                     val items = withContext(Dispatchers.IO) {
                         answer.items.mapNotNull { item ->
                             channelDb.findById(item.kind, item.id)
@@ -339,9 +338,8 @@ class MainActivity : ComponentActivity() {
                     JpUiState.Answered(question, answer.reply.ifBlank { "JP had no answer." }, items)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
-                } catch (e: JpNotConnectedException) {
-                    jpName = null
-                    JpUiState.Failed(question, "This TV isn't connected to JP any more.")
+                } catch (e: JpNotAllowedException) {
+                    JpUiState.Failed(question, e.message.orEmpty())
                 } catch (e: Exception) {
                     AppLog.log("Ask JP failed: ${e.javaClass.simpleName}: ${e.message}")
                     JpUiState.Failed(question, "JP couldn't answer (${e.message ?: "no connection"}).")
@@ -543,10 +541,7 @@ class MainActivity : ComponentActivity() {
                                 lastListRefreshMillis = lastListRefreshMillis,
                                 listRefreshStep = listRefreshStep,
                                 listRefreshError = listRefreshError,
-                                onRefreshList = onRefreshList,
-                                jpClient = jpClient,
-                                jpName = jpName,
-                                onJpNameChange = { jpName = it }
+                                onRefreshList = onRefreshList
                             )
                         }
                     }
@@ -726,9 +721,7 @@ class MainActivity : ComponentActivity() {
                             getCachedNowPlaying = { id -> channelDb.getCachedNowPlaying(id) },
                             returnFocusKey = searchReturnKey,
                             onReturnFocusDone = { searchReturnKey = null },
-                            jpConnected = jpName != null,
-                            onAskJp = askJp,
-                            onOpenSettings = { screen = Screen.Settings }
+                            onAskJp = askJp
                         )
                     }
                 }

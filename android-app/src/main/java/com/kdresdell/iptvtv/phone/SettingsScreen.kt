@@ -60,10 +60,7 @@ fun SettingsScreen(
     onRefresh: () -> Unit,
     updateState: UpdateState,
     onCheckForUpdate: () -> Unit,
-    onInstallUpdate: (UpdateInfo) -> Unit,
-    jpClient: JpClient? = null,
-    jpName: String? = null,
-    onJpNameChange: (String?) -> Unit = {}
+    onInstallUpdate: (UpdateInfo) -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -75,9 +72,6 @@ fun SettingsScreen(
         Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         ProviderCard(credentials, onSaveCredentials)
         ProviderListCard(stats, lastRefreshLabel, onRefresh)
-        if (jpClient != null) {
-            SettingsCard("JP") { JpSettingsContent(jpClient, jpName, onJpNameChange) }
-        }
         UpdatesCard(updateState, onCheckForUpdate, onInstallUpdate)
     }
 }

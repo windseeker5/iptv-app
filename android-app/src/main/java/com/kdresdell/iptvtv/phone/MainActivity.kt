@@ -417,15 +417,14 @@ private fun HomeTabs(
     var section by rememberSaveable { mutableStateOf(Section.MY_TV) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
-    // Ask JP from Search (JpClient.kt): whose account this phone asks as.
+    // Ask JP from Search (JpClient.kt), with this phone's IPTV login.
     val context = LocalContext.current
     val jpClient = remember { JpClient(context) }
-    var jpName by remember { mutableStateOf(jpClient.connectedName) }
     // JP's answer, with what it points to looked up in the local catalog. A
     // game's event channel can be newer than this phone's list: kept by id.
     val askJp: suspend (String) -> JpUiState = { question ->
         try {
-            val answer = jpClient.ask(question)
+            val answer = jpClient.ask(question, credentials)
             val items = withContext(Dispatchers.IO) {
                 answer.items.mapNotNull { item ->
                     db.findById(item.kind, item.id)
@@ -435,9 +434,8 @@ private fun HomeTabs(
             JpUiState.Answered(question, answer.reply.ifBlank { "JP had no answer." }, items)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
-        } catch (e: JpNotConnectedException) {
-            jpName = null
-            JpUiState.Failed(question, "This phone isn't connected to JP any more.")
+        } catch (e: JpNotAllowedException) {
+            JpUiState.Failed(question, e.message.orEmpty())
         } catch (e: Exception) {
             JpUiState.Failed(question, "JP couldn't answer (${e.message ?: "no connection"}).")
         }
@@ -578,9 +576,7 @@ private fun HomeTabs(
                     onRefresh = onRefresh,
                     onPlay = onPlay,
                     onOpenSeries = onOpenSeries,
-                    jpConnected = jpName != null,
-                    onAskJp = askJp,
-                    onOpenSettings = { section = Section.SETTINGS }
+                    onAskJp = askJp
                 )
                 Section.MY_TV -> MyTvScreen(
                     favorites = liveFavorites,
@@ -641,10 +637,7 @@ private fun HomeTabs(
                     onRefresh = onRefresh,
                     updateState = updateState,
                     onCheckForUpdate = onCheckForUpdate,
-                    onInstallUpdate = onInstallUpdate,
-                    jpClient = jpClient,
-                    jpName = jpName,
-                    onJpNameChange = { jpName = it }
+                    onInstallUpdate = onInstallUpdate
                 )
             }
         }

@@ -50,10 +50,8 @@ sealed class JpUiState {
 @Composable
 fun JpSearchPanel(
     question: String,
-    connected: Boolean,
     state: JpUiState,
     onAsk: () -> Unit,
-    onOpenSettings: () -> Unit,
     isFavorite: (Int) -> Boolean,
     isMovieSaved: (Int) -> Boolean,
     isSeriesSaved: (Int) -> Boolean,
@@ -82,7 +80,6 @@ fun JpSearchPanel(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         val (label, text, onClick) = when {
-            !connected -> Triple("JP", AnnotatedString("To ask JP, connect this TV first: Settings › JP."), onOpenSettings)
             state is JpUiState.Asking -> Triple("JP", AnnotatedString("Looking it up… back in a few seconds."), null)
             answered != null -> Triple("JP", boldMarkdown(answered.reply), {})
             state is JpUiState.Failed -> Triple("JP", AnnotatedString("${state.message} Press OK to try again."), onAsk)

@@ -359,11 +359,7 @@ fun SettingsScreen(
     lastListRefreshMillis: Long? = null,
     listRefreshStep: ListRefreshProgress? = null,
     listRefreshError: String? = null,
-    onRefreshList: (() -> Unit)? = null,
-    // Ask JP (JpClient.kt): null on first run, before there's a provider.
-    jpClient: JpClient? = null,
-    jpName: String? = null,
-    onJpNameChange: (String?) -> Unit = {}
+    onRefreshList: (() -> Unit)? = null
 ) {
     var camEnabled by remember { mutableStateOf(cameraInitial.enabled) }
     var camHost by remember { mutableStateOf(cameraInitial.host) }
@@ -407,31 +403,6 @@ fun SettingsScreen(
     val camPassFocus = remember { FocusRequester() }
     val camHdFocus = remember { FocusRequester() }
     val camSaveFocus = remember { FocusRequester() }
-    val jpFocus = remember { FocusRequester() }
-    // Connecting to JP: the code on screen, until someone types it on
-    // omt.dresdell.com/pair (checked every 3 s) or it runs out (10 min).
-    var jpPairing by remember { mutableStateOf<JpPairing?>(null) }
-    var jpExpired by remember { mutableStateOf(false) }
-    var jpError by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(jpPairing) {
-        val pairing = jpPairing ?: return@LaunchedEffect
-        while (true) {
-            delay(3000)
-            when (val status = runCatching { jpClient?.pollPairing(pairing.poll) }.getOrNull()) {
-                is JpPairStatus.Connected -> {
-                    jpPairing = null
-                    onJpNameChange(status.name)
-                    return@LaunchedEffect
-                }
-                JpPairStatus.Expired -> {
-                    jpPairing = null
-                    jpExpired = true
-                    return@LaunchedEffect
-                }
-                else -> Unit // waiting, or no network for a moment: ask again
-            }
-        }
-    }
     val coroutineScope = rememberCoroutineScope()
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
 
@@ -534,11 +505,7 @@ fun SettingsScreen(
                 onClick = { onSave(ProviderCredentials(serverUrl.filterNot { it.isWhitespace() }, username.trim(), password)) },
                 modifier = Modifier.focusRequester(saveFocus),
                 onDirectionDown = {
-                    when {
-                        onRefreshList != null -> refreshListFocus.requestFocus()
-                        jpClient != null -> jpFocus.requestFocus()
-                        else -> recordingToggleFocus.requestFocus()
-                    }
+                    if (onRefreshList != null) refreshListFocus.requestFocus() else recordingToggleFocus.requestFocus()
                     true
                 }
             )
@@ -568,7 +535,7 @@ fun SettingsScreen(
                     onClick = { if (listRefreshStep == null) onRefreshList() },
                     modifier = Modifier.focusRequester(refreshListFocus),
                     onDirectionDown = {
-                        if (jpClient != null) jpFocus.requestFocus() else recordingToggleFocus.requestFocus()
+                        recordingToggleFocus.requestFocus()
                         true
                     }
                 )
@@ -582,97 +549,6 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error
                     )
-                }
-            }
-        }
-
-        // 1c. JP - ask JP from Search ("JP where's the game?"). Connecting
-        // takes a code typed on omt.dresdell.com/pair from a phone, so nobody
-        // types a password with the remote.
-        if (jpClient != null) {
-            item { SectionDivider() }
-            item {
-                Text(text = "JP", style = sectionHeaderStyle(), color = MaterialTheme.colorScheme.onSurface)
-            }
-            item {
-                Text(
-                    text = if (jpName != null) {
-                        "Connected as $jpName. In Search, start with “JP” to ask a question, like “JP where's the Océanic game?”"
-                    } else {
-                        "Ask JP from Search: start your search with “JP”, like “JP where's the Océanic game?” First, connect this TV to your OMT account."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            val pairing = jpPairing
-            item {
-                PrimaryActionButton(
-                    text = when {
-                        jpName != null -> "Disconnect"
-                        pairing != null -> "Cancel"
-                        jpExpired -> "The code ran out: get a new one"
-                        else -> "Connect JP"
-                    },
-                    onClick = {
-                        jpError = null
-                        when {
-                            jpName != null -> {
-                                jpClient.disconnect()
-                                onJpNameChange(null)
-                            }
-                            pairing != null -> jpPairing = null
-                            else -> coroutineScope.launch {
-                                jpExpired = false
-                                jpPairing = try {
-                                    jpClient.startPairing("KD.tv on ${android.os.Build.MODEL}")
-                                } catch (e: Exception) {
-                                    jpError = "Couldn't reach omt.dresdell.com: ${e.message ?: e.javaClass.simpleName}"
-                                    null
-                                }
-                            }
-                        }
-                    },
-                    modifier = Modifier.focusRequester(jpFocus),
-                    onDirectionDown = {
-                        recordingToggleFocus.requestFocus()
-                        true
-                    }
-                )
-            }
-            // Under the button, not above it: an item added above would shift
-            // the focused button in the list and drop focus (the rail opened).
-            if (pairing != null) {
-                item {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(LocalAppColors.current.surfaceContainer, RoundedCornerShape(8.dp))
-                            .border(1.dp, MaterialTheme.colorScheme.border, RoundedCornerShape(8.dp))
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "On your phone or computer, go to ${pairing.url} and type this code:",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = pairing.code.chunked(3).joinToString(" "),
-                            style = MaterialTheme.typography.displaySmall,
-                            color = LocalAppColors.current.vividAccent
-                        )
-                        Text(
-                            text = "Waiting for the code… it works for 10 minutes.",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-            if (jpError != null) {
-                item {
-                    Text(text = jpError.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                 }
             }
         }

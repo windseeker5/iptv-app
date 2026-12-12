@@ -109,9 +109,7 @@ fun SearchScreen(
     returnFocusKey: String? = null,
     onReturnFocusDone: () -> Unit = {},
     // Ask JP: a search starting with "JP" goes to JP instead (JpClient.kt).
-    jpConnected: Boolean = false,
-    onAskJp: suspend (String) -> JpUiState = { JpUiState.Failed(it, "JP isn't available here.") },
-    onOpenSettings: () -> Unit = {}
+    onAskJp: suspend (String) -> JpUiState = { JpUiState.Failed(it, "JP isn't available here.") }
 ) {
     var results by remember { mutableStateOf<List<SearchResult>>(emptyList()) }
     var isSearching by remember { mutableStateOf(false) }
@@ -135,7 +133,7 @@ fun SearchScreen(
     }
     val askJp: () -> Unit = ask@{
         val question = jpQuestion
-        if (question.isNullOrBlank() || !jpConnected || jpState is JpUiState.Asking) return@ask
+        if (question.isNullOrBlank() || jpState is JpUiState.Asking) return@ask
         jpState = JpUiState.Asking(question)
         onRecordHistory(query)
         keyboardController?.hide()
@@ -256,7 +254,7 @@ fun SearchScreen(
             focusRequester = focusRequester,
             onSearchImeAction = {
                 if (jpQuestion != null) {
-                    if (jpConnected) askJp() else keyboardController?.hide()
+                    askJp()
                 } else {
                     onRecordHistory(query)
                     keyboardController?.hide()
@@ -404,10 +402,8 @@ fun SearchScreen(
             is LoadState.Success -> if (jpQuestion != null) {
                 JpSearchPanel(
                     question = jpQuestion,
-                    connected = jpConnected,
                     state = jpState,
                     onAsk = askJp,
-                    onOpenSettings = onOpenSettings,
                     isFavorite = isFavorite,
                     isMovieSaved = isMovieSaved,
                     isSeriesSaved = isSeriesSaved,
