@@ -107,7 +107,11 @@ fun SearchScreen(
     // results: "vod:<id>" / "series:<id>". Focus lands back on that row,
     // not in the search box with the keyboard up (0.26).
     returnFocusKey: String? = null,
-    onReturnFocusDone: () -> Unit = {}
+    onReturnFocusDone: () -> Unit = {},
+    // Ask JP: a search starting with "JP" goes to JP instead (JpClient.kt).
+    jpConnected: Boolean = false,
+    onAskJp: suspend (String) -> JpUiState = { JpUiState.Failed(it, "JP isn't available here.") },
+    onOpenSettings: () -> Unit = {}
 ) {
     var results by remember { mutableStateOf<List<SearchResult>>(emptyList()) }
     var isSearching by remember { mutableStateOf(false) }
@@ -120,6 +124,27 @@ fun SearchScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
     val coroutineScope = rememberCoroutineScope()
 
+    // "JP ..." asks JP; anything else is the normal search below.
+    val jpQuestion = JpTrigger.question(query)
+    var jpState by remember { mutableStateOf<JpUiState>(JpUiState.Idle) }
+    val jpFocus = remember { FocusRequester() }
+    val latestQuery by androidx.compose.runtime.rememberUpdatedState(query)
+    // A different question: the last answer (or a pending one) no longer applies.
+    LaunchedEffect(jpQuestion) {
+        if (jpState.question() != jpQuestion) jpState = JpUiState.Idle
+    }
+    val askJp: () -> Unit = ask@{
+        val question = jpQuestion
+        if (question.isNullOrBlank() || !jpConnected || jpState is JpUiState.Asking) return@ask
+        jpState = JpUiState.Asking(question)
+        onRecordHistory(query)
+        keyboardController?.hide()
+        coroutineScope.launch {
+            val result = onAskJp(question)
+            if (JpTrigger.question(latestQuery) == question) jpState = result
+        }
+    }
+
     // As soon as the local index is ready, jump straight into the text
     // field and pop the keyboard - no reason to make the user navigate to
     // it and press select first.
@@ -131,7 +156,7 @@ fun SearchScreen(
     }
 
     LaunchedEffect(query, syncState) {
-        if (syncState !is LoadState.Success || query.isBlank()) {
+        if (syncState !is LoadState.Success || query.isBlank() || jpQuestion != null) {
             isSearching = false
             results = emptyList()
             return@LaunchedEffect
@@ -230,8 +255,12 @@ fun SearchScreen(
             enabled = syncState is LoadState.Success,
             focusRequester = focusRequester,
             onSearchImeAction = {
-                onRecordHistory(query)
-                keyboardController?.hide()
+                if (jpQuestion != null) {
+                    if (jpConnected) askJp() else keyboardController?.hide()
+                } else {
+                    onRecordHistory(query)
+                    keyboardController?.hide()
+                }
             },
             // The text field swallows DirectionDown itself (same issue
             // fixed in SettingsScreen.kt) - without this, Down from the
@@ -239,6 +268,14 @@ fun SearchScreen(
             // reachable via touch/Right, never Down.
             onDirectionDown = {
                 when {
+                    jpQuestion != null -> {
+                        runCatching { jpFocus.requestFocus() }
+                        coroutineScope.launch {
+                            delay(300)
+                            keyboardController?.hide()
+                        }
+                        true
+                    }
                     results.isNotEmpty() -> {
                         firstResultFocus.requestFocus()
                         coroutineScope.launch {
@@ -364,7 +401,24 @@ fun SearchScreen(
                 }
             }
             is LoadState.Error -> Text(text = "Could not load channels: ${syncState.message}", color = onBackground)
-            is LoadState.Success -> {
+            is LoadState.Success -> if (jpQuestion != null) {
+                JpSearchPanel(
+                    question = jpQuestion,
+                    connected = jpConnected,
+                    state = jpState,
+                    onAsk = askJp,
+                    onOpenSettings = onOpenSettings,
+                    isFavorite = isFavorite,
+                    isMovieSaved = isMovieSaved,
+                    isSeriesSaved = isSeriesSaved,
+                    onToggleFavorite = onToggleFavorite,
+                    onToggleMovieSaved = onToggleMovieSaved,
+                    onToggleSeriesSaved = onToggleSeriesSaved,
+                    firstFocus = jpFocus,
+                    onAnswerShown = { keyboardController?.hide() },
+                    modifier = Modifier.weight(1f)
+                )
+            } else {
                 if (isSearching) {
                     Text(text = "Searching...", color = onBackground)
                 } else if (query.isNotBlank() && results.isEmpty()) {
@@ -486,7 +540,7 @@ private fun SearchField(
         Box(modifier = Modifier.fillMaxWidth()) {
             if (query.isEmpty()) {
                 Text(
-                    text = "Search channels, movies, series…",
+                    text = "Search channels, movies, series… or start with “JP” to ask a question",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -658,4 +712,11 @@ private fun SearchKpiTile(
             }
         }
     }
+}
+
+private fun JpUiState.question(): String? = when (this) {
+    JpUiState.Idle -> null
+    is JpUiState.Asking -> question
+    is JpUiState.Answered -> question
+    is JpUiState.Failed -> question
 }

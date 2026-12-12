@@ -417,6 +417,31 @@ private fun HomeTabs(
     var section by rememberSaveable { mutableStateOf(Section.MY_TV) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    // Ask JP from Search (JpClient.kt): whose account this phone asks as.
+    val context = LocalContext.current
+    val jpClient = remember { JpClient(context) }
+    var jpName by remember { mutableStateOf(jpClient.connectedName) }
+    // JP's answer, with what it points to looked up in the local catalog. A
+    // game's event channel can be newer than this phone's list: kept by id.
+    val askJp: suspend (String) -> JpUiState = { question ->
+        try {
+            val answer = jpClient.ask(question)
+            val items = withContext(Dispatchers.IO) {
+                answer.items.mapNotNull { item ->
+                    db.findById(item.kind, item.id)
+                        ?: if (item.kind == "live") SearchResult.Live(LiveChannel(item.id, item.name, "")) else null
+                }
+            }
+            JpUiState.Answered(question, answer.reply.ifBlank { "JP had no answer." }, items)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: JpNotConnectedException) {
+            jpName = null
+            JpUiState.Failed(question, "This phone isn't connected to JP any more.")
+        } catch (e: Exception) {
+            JpUiState.Failed(question, "JP couldn't answer (${e.message ?: "no connection"}).")
+        }
+    }
     val refreshFormat = remember { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()) }
     val lastRefreshLabel = lastRefreshMillis?.let { refreshFormat.format(Date(it)) } ?: "unknown"
 
@@ -552,7 +577,10 @@ private fun HomeTabs(
                     lastRefreshLabel = lastRefreshLabel,
                     onRefresh = onRefresh,
                     onPlay = onPlay,
-                    onOpenSeries = onOpenSeries
+                    onOpenSeries = onOpenSeries,
+                    jpConnected = jpName != null,
+                    onAskJp = askJp,
+                    onOpenSettings = { section = Section.SETTINGS }
                 )
                 Section.MY_TV -> MyTvScreen(
                     favorites = liveFavorites,
@@ -613,7 +641,10 @@ private fun HomeTabs(
                     onRefresh = onRefresh,
                     updateState = updateState,
                     onCheckForUpdate = onCheckForUpdate,
-                    onInstallUpdate = onInstallUpdate
+                    onInstallUpdate = onInstallUpdate,
+                    jpClient = jpClient,
+                    jpName = jpName,
+                    onJpNameChange = { jpName = it }
                 )
             }
         }
