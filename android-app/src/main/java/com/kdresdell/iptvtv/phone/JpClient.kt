@@ -21,7 +21,8 @@ private const val OMT = "https://omt.dresdell.com"
 /** A channel, movie or series JP's answer points to: kind is live, movie or series. */
 data class JpItem(val kind: String, val id: Int, val name: String)
 
-data class JpAnswer(val reply: String, val items: List<JpItem>)
+/** voiceUrl: his spoken answer (an MP3 streamed as it's made), or null when the voice is off. */
+data class JpAnswer(val reply: String, val items: List<JpItem>, val voiceUrl: String? = null)
 
 /** The IPTV provider turned this login down (wrong, or the subscription ran out). */
 class JpNotAllowedException : Exception("JP only answers apps with an active IPTV subscription.")
@@ -80,7 +81,8 @@ class JpClient(context: Context) {
                 val kind = item.optString("kind")
                 val id = item.optInt("id")
                 if (kind in setOf("live", "movie", "series") && id > 0) JpItem(kind, id, item.optString("name")) else null
-            }
+            },
+            voiceUrl = body.optString("voice").takeIf { !body.isNull("voice") && it.startsWith("/") }?.let { "$OMT$it" }
         )
     }
 }

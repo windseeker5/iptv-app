@@ -1,5 +1,11 @@
 package com.kdresdell.iptvtv.phone
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.StartOffset
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,10 +22,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -39,7 +47,13 @@ private val JpText = Color(0xFFE4E7E4)
 sealed class JpUiState {
     object Idle : JpUiState()
     data class Asking(val question: String) : JpUiState()
-    data class Answered(val question: String, val reply: String, val items: List<SearchResult>) : JpUiState()
+    data class Answered(
+        val question: String,
+        val reply: String,
+        val items: List<SearchResult>,
+        // His spoken answer (JpVoice plays it), or null when the voice is off.
+        val voiceUrl: String? = null
+    ) : JpUiState()
     data class Failed(val question: String, val message: String) : JpUiState()
 }
 
@@ -65,8 +79,15 @@ fun JpSearchPanel(
 ) {
     val answered = state as? JpUiState.Answered
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        val english = jpSpeaksEnglish(question)
+        val thinking = state is JpUiState.Asking
         val (label, text, onClick) = when {
-            state is JpUiState.Asking -> Triple("JP", AnnotatedString("Looking it up… back in a few seconds."), null)
+            // Big and moving, so you can't miss that JP is on it (he says so too).
+            thinking -> Triple(
+                if (english) "JP IS CHECKING" else "JP VÉRIFIE",
+                AnnotatedString(if (english) "One second, I'm looking it up." else "Une petite seconde, je regarde ça."),
+                null
+            )
             answered != null -> Triple("JP", boldMarkdown(answered.reply), null)
             state is JpUiState.Failed -> Triple("JP", AnnotatedString("${state.message} Tap to try again."), onAsk)
             question.isBlank() -> Triple("ASK JP", AnnotatedString("Say or type your question after “JP”."), null)
@@ -80,17 +101,26 @@ fun JpSearchPanel(
                 .clip(RoundedCornerShape(14.dp))
                 .background(JpContainer)
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .padding(horizontal = 16.dp, vertical = if (thinking) 22.dp else 14.dp)
         ) {
+            val pulse = if (thinking) jpPulse() else 1f
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.size(36.dp).background(JpAccent, CircleShape)
+                modifier = Modifier
+                    .size(if (thinking) 52.dp else 36.dp)
+                    .graphicsLayer { scaleX = pulse; scaleY = pulse }
+                    .background(JpAccent, CircleShape)
             ) {
                 Text("JP", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = JpContainer)
             }
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = JpAccent)
-                Text(text, style = MaterialTheme.typography.bodyLarge, color = JpText)
+                Text(
+                    text,
+                    style = if (thinking) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
+                    color = JpText
+                )
+                if (thinking) JpThinkingDots(JpAccent)
             }
         }
         answered?.items?.forEach { item ->
@@ -122,5 +152,35 @@ internal fun boldMarkdown(text: String): AnnotatedString = buildAnnotatedString 
     val parts = text.split("**")
     parts.forEachIndexed { i, part ->
         if (i % 2 == 1 && i < parts.size - 1) withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(part) } else append(part)
+    }
+}
+
+/** JP's badge breathing while he looks it up. */
+@Composable
+private fun jpPulse(): Float {
+    val transition = rememberInfiniteTransition(label = "jpPulse")
+    val scale by transition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.15f,
+        animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
+        label = "jpPulseScale"
+    )
+    return scale
+}
+
+/** Three dots lighting up one after the other: JP is working on it. */
+@Composable
+private fun JpThinkingDots(color: Color) {
+    val transition = rememberInfiniteTransition(label = "jpDots")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+        repeat(3) { i ->
+            val alpha by transition.animateFloat(
+                initialValue = 0.2f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(450), RepeatMode.Reverse, StartOffset(i * 150)),
+                label = "jpDot$i"
+            )
+            Box(Modifier.size(10.dp).graphicsLayer { this.alpha = alpha }.background(color, CircleShape))
+        }
     }
 }

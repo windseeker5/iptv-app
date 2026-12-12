@@ -1,5 +1,11 @@
 package com.kdresdell.iptvtv
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.StartOffset
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -14,11 +20,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -43,7 +52,13 @@ import com.kdresdell.iptvtv.theme.appRowCardScale
 sealed class JpUiState {
     object Idle : JpUiState()
     data class Asking(val question: String) : JpUiState()
-    data class Answered(val question: String, val reply: String, val items: List<SearchResult>) : JpUiState()
+    data class Answered(
+        val question: String,
+        val reply: String,
+        val items: List<SearchResult>,
+        // His spoken answer (JpVoice plays it), or null when the voice is off.
+        val voiceUrl: String? = null
+    ) : JpUiState()
     data class Failed(val question: String, val message: String) : JpUiState()
 }
 
@@ -79,8 +94,14 @@ fun JpSearchPanel(
         modifier = modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        val english = jpSpeaksEnglish(question)
         val (label, text, onClick) = when {
-            state is JpUiState.Asking -> Triple("JP", AnnotatedString("Looking it up… back in a few seconds."), null)
+            // Big and moving, so you can't miss that JP is on it (he says so too).
+            state is JpUiState.Asking -> Triple(
+                if (english) "JP IS CHECKING" else "JP VÉRIFIE",
+                AnnotatedString(if (english) "One second, I'm looking it up." else "Une petite seconde, je regarde ça."),
+                null
+            )
             answered != null -> Triple("JP", boldMarkdown(answered.reply), {})
             state is JpUiState.Failed -> Triple("JP", AnnotatedString("${state.message} Press OK to try again."), onAsk)
             question.isBlank() -> Triple("ASK JP", AnnotatedString("Say or type your question after “JP”."), {})
@@ -90,6 +111,7 @@ fun JpSearchPanel(
             label = label,
             text = text,
             onClick = onClick,
+            thinking = state is JpUiState.Asking,
             modifier = if (answered == null || answered.items.isEmpty()) Modifier.focusRequester(firstFocus) else Modifier
         )
         answered?.items?.forEachIndexed { index, item ->
@@ -108,23 +130,32 @@ fun JpSearchPanel(
 }
 
 @Composable
-private fun JpCard(label: String, text: AnnotatedString, onClick: (() -> Unit)?, modifier: Modifier) {
+private fun JpCard(label: String, text: AnnotatedString, onClick: (() -> Unit)?, thinking: Boolean, modifier: Modifier) {
     val shape = RoundedCornerShape(12.dp)
     val content: @Composable () -> Unit = {
         Row(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = if (thinking) 22.dp else 14.dp)
         ) {
+            val pulse = if (thinking) jpPulse() else 1f
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.size(36.dp).background(MaterialTheme.colorScheme.tertiary, CircleShape)
+                modifier = Modifier
+                    .size(if (thinking) 52.dp else 36.dp)
+                    .graphicsLayer { scaleX = pulse; scaleY = pulse }
+                    .background(MaterialTheme.colorScheme.tertiary, CircleShape)
             ) {
                 Text(text = "JP", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiaryContainer)
             }
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(text = label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
-                Text(text = text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    text = text,
+                    style = if (thinking) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (thinking) JpThinkingDots(MaterialTheme.colorScheme.tertiary)
             }
         }
     }
@@ -209,5 +240,35 @@ internal fun boldMarkdown(text: String): AnnotatedString = buildAnnotatedString 
     val parts = text.split("**")
     parts.forEachIndexed { i, part ->
         if (i % 2 == 1 && i < parts.size - 1) withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(part) } else append(part)
+    }
+}
+
+/** JP's badge breathing while he looks it up. */
+@Composable
+private fun jpPulse(): Float {
+    val transition = rememberInfiniteTransition(label = "jpPulse")
+    val scale by transition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.15f,
+        animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
+        label = "jpPulseScale"
+    )
+    return scale
+}
+
+/** Three dots lighting up one after the other: JP is working on it. */
+@Composable
+private fun JpThinkingDots(color: Color) {
+    val transition = rememberInfiniteTransition(label = "jpDots")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+        repeat(3) { i ->
+            val alpha by transition.animateFloat(
+                initialValue = 0.2f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(450), RepeatMode.Reverse, StartOffset(i * 150)),
+                label = "jpDot$i"
+            )
+            Box(Modifier.size(10.dp).graphicsLayer { this.alpha = alpha }.background(color, CircleShape))
+        }
     }
 }

@@ -217,6 +217,7 @@ class MainActivity : ComponentActivity() {
             val vodFavoritesStore = remember { VodFavoritesStore(context) }
             // Ask JP from Search (JpClient.kt), with this TV's IPTV login.
             val jpClient = remember { JpClient(context) }
+            val jpVoice = rememberJpVoice()
             var credentials by remember { mutableStateOf(prefs.load()) }
             val cameraPrefs = remember { CameraPrefs(context) }
             var camera by remember { mutableStateOf(cameraPrefs.load()) }
@@ -335,7 +336,7 @@ class MainActivity : ComponentActivity() {
                                 ?: if (item.kind == "live") SearchResult.Live(LiveChannel(item.id, item.name, "")) else null
                         }
                     }
-                    JpUiState.Answered(question, answer.reply.ifBlank { "JP had no answer." }, items)
+                    JpUiState.Answered(question, answer.reply.ifBlank { "JP had no answer." }, items, answer.voiceUrl)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: JpNotAllowedException) {
@@ -721,7 +722,8 @@ class MainActivity : ComponentActivity() {
                             getCachedNowPlaying = { id -> channelDb.getCachedNowPlaying(id) },
                             returnFocusKey = searchReturnKey,
                             onReturnFocusDone = { searchReturnKey = null },
-                            onAskJp = askJp
+                            onAskJp = askJp,
+                            jpVoice = jpVoice
                         )
                     }
                 }
