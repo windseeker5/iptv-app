@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -104,15 +106,14 @@ fun JpSearchPanel(
                 .padding(horizontal = 16.dp, vertical = if (thinking) 22.dp else 14.dp)
         ) {
             val pulse = if (thinking) jpPulse() else 1f
-            Box(
-                contentAlignment = Alignment.Center,
+            // JP's own picture, the same one as on the OMT site.
+            Image(
+                painter = painterResource(R.drawable.jp_avatar),
+                contentDescription = null,
                 modifier = Modifier
-                    .size(if (thinking) 52.dp else 36.dp)
+                    .size(width = if (thinking) 60.dp else 42.dp, height = if (thinking) 80.dp else 56.dp)
                     .graphicsLayer { scaleX = pulse; scaleY = pulse }
-                    .background(JpAccent, CircleShape)
-            ) {
-                Text("JP", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = JpContainer)
-            }
+            )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = JpAccent)
                 Text(
