@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -28,6 +29,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -139,15 +141,14 @@ private fun JpCard(label: String, text: AnnotatedString, onClick: (() -> Unit)?,
             modifier = Modifier.padding(horizontal = 18.dp, vertical = if (thinking) 22.dp else 14.dp)
         ) {
             val pulse = if (thinking) jpPulse() else 1f
-            Box(
-                contentAlignment = Alignment.Center,
+            // JP's own picture, the same one as on the OMT site.
+            Image(
+                painter = painterResource(R.drawable.jp_avatar),
+                contentDescription = null,
                 modifier = Modifier
-                    .size(if (thinking) 52.dp else 36.dp)
+                    .size(width = if (thinking) 66.dp else 48.dp, height = if (thinking) 88.dp else 64.dp)
                     .graphicsLayer { scaleX = pulse; scaleY = pulse }
-                    .background(MaterialTheme.colorScheme.tertiary, CircleShape)
-            ) {
-                Text(text = "JP", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiaryContainer)
-            }
+            )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(text = label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
                 Text(
