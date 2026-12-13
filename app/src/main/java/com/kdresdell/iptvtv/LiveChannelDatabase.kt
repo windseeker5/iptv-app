@@ -1061,7 +1061,9 @@ class LiveChannelDatabase(context: Context) :
     // any order, any position) rather than requiring that exact contiguous
     // phrase - and "elections" matches a stored "Élections" the same way.
     fun searchAll(query: String, limit: Int = 100): List<SearchResult> {
-        val tokens = normalizeForSearch(query).split(Regex("\\s+")).filter { it.isNotBlank() }
+        // Apostrophes split words too: the provider writes "C’est comme ça
+        // que je t’aime" with curly ones, people type "c'est".
+        val tokens = normalizeForSearch(query).split(Regex("[\\s'’‘`´]+")).filter { it.isNotBlank() }
         if (tokens.isEmpty()) return emptyList()
         val whereClause = tokens.joinToString(" AND ") { "name_normalized LIKE ?" }
         val tokenArgs = tokens.map { "%$it%" }
