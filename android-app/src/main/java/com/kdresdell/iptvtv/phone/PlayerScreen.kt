@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -51,7 +54,11 @@ import kotlinx.coroutines.withContext
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.Player
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -84,8 +91,29 @@ data class NowPlaying(
     val kind: CatalogKind? = null,
     val itemId: Int = 0,
     val posterUrl: String = "",
-    val categoryId: String = ""
-)
+    val categoryId: String = "",
+    // Episodes only: which one, its series, and the series' episodes in
+    // order (for "Next episode" and Back to the list).
+    val episodeId: Int = 0,
+    val series: SeriesShow? = null,
+    val playlist: List<SeriesEpisode> = emptyList()
+) {
+    /** WatchHistory's key for this title: movies and episodes, never live. */
+    val watchKey: Pair<String, Int>?
+        get() = when {
+            kind == CatalogKind.VOD -> WatchHistory.MOVIE to itemId
+            episodeId > 0 -> WatchHistory.EPISODE to episodeId
+            else -> null
+        }
+
+    /** The episode after this one, if any. */
+    val nextEpisode: SeriesEpisode?
+        get() {
+            if (episodeId <= 0) return null
+            val i = playlist.indexOfFirst { it.episodeId == episodeId }
+            return if (i >= 0) playlist.getOrNull(i + 1) else null
+        }
+}
 
 // The provider sends each live channel at one fixed quality (a single .ts
 // stream), so there's nothing for the player to adapt between - the only
@@ -157,7 +185,14 @@ private val preferSoftwareAvcSelector = MediaCodecSelector { mimeType, requiresS
 // same way YouTube behaves. Leaving the player keeps the TV playing; "Stop
 // casting" (here or in the Cast dialog) ends it and resumes on the phone.
 @Composable
-fun PlayerScreen(item: NowPlaying, db: CatalogDatabase, api: XtreamApi, login: ProviderCredentials, onBack: () -> Unit) {
+fun PlayerScreen(
+    item: NowPlaying,
+    db: CatalogDatabase,
+    api: XtreamApi,
+    login: ProviderCredentials,
+    onBack: () -> Unit,
+    onPlayNext: (NowPlaying) -> Unit = {}
+) {
     val context = LocalContext.current
     val player = remember { buildPlayer(context) }
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -175,11 +210,89 @@ fun PlayerScreen(item: NowPlaying, db: CatalogDatabase, api: XtreamApi, login: P
     DisposableEffect(item) {
         if (!item.isLive) player.applyTrackPrefs(trackPrefs)
         player.setLiveStream(item.streamUrl)
+        // Movies and episodes start where you stopped (WatchHistory).
+        item.watchKey?.let { (kind, id) ->
+            val resumeAt = WatchHistory.resumePositionMs(kind, id)
+            if (resumeAt > 0) player.seekTo(resumeAt)
+        }
         player.prepare()
         player.playWhenReady = castContext?.sessionManager?.currentCastSession?.isConnected != true
         onDispose {
             player.release()
         }
+    }
+
+    // Watch history (same as the TV app): your place is saved every 10 s
+    // while playing, when the app goes to the background and when you
+    // leave; playing to the end marks it watched and, for an episode,
+    // starts a 10 s "Next episode" countdown. Declared after the player's
+    // own effect, so leaving saves before the player is released.
+    var isPlaying by remember { mutableStateOf(false) }
+    var ended by remember { mutableStateOf(false) }
+    var nextCountdown by remember { mutableStateOf<Int?>(null) }
+    val nextEpisode = item.nextEpisode
+    fun saveProgress() {
+        val (kind, id) = item.watchKey ?: return
+        val duration = player.duration
+        if (duration == C.TIME_UNSET || duration <= 0) return
+        WatchHistory.save(kind, id, player.currentPosition, duration)
+    }
+    DisposableEffect(item) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED && item.watchKey != null) ended = true
+            }
+        }
+        player.addListener(listener)
+        val lifecycle = (context as? androidx.activity.ComponentActivity)?.lifecycle
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) saveProgress() }
+        lifecycle?.addObserver(observer)
+        onDispose {
+            lifecycle?.removeObserver(observer)
+            if (!ended) saveProgress()
+            player.removeListener(listener)
+        }
+    }
+    LaunchedEffect(item) {
+        while (item.watchKey != null) {
+            delay(10_000L)
+            if (player.isPlaying) saveProgress()
+        }
+    }
+    LaunchedEffect(ended) {
+        if (!ended) return@LaunchedEffect
+        item.watchKey?.let { (kind, id) -> WatchHistory.markWatched(kind, id, player.duration.takeIf { it > 0 } ?: 0L) }
+        if (nextEpisode == null || item.series == null) return@LaunchedEffect
+        nextCountdown = 10
+        while ((nextCountdown ?: 0) > 0) {
+            delay(1_000L)
+            nextCountdown = nextCountdown?.minus(1) ?: return@LaunchedEffect
+        }
+        if (nextCountdown == 0) {
+            nextCountdown = null
+            onPlayNext(api.episodeNowPlaying(item.series, nextEpisode, item.playlist))
+        }
+    }
+    val playNextNow = {
+        nextCountdown = null
+        if (nextEpisode != null && item.series != null) onPlayNext(api.episodeNowPlaying(item.series, nextEpisode, item.playlist))
+    }
+    // Paused: "32 min left · ends at 9:47". The clock keeps moving while
+    // paused, so the end time is worked out again every 20 s.
+    var pausedNowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(isPlaying) {
+        while (!isPlaying) {
+            pausedNowMs = System.currentTimeMillis()
+            delay(20_000L)
+        }
+    }
+    val pausedLeft: String? = run {
+        if (isPlaying || item.watchKey == null || ended) return@run null
+        val duration = player.duration
+        if (duration == C.TIME_UNSET || duration <= 0) return@run null
+        val leftMs = (duration - player.currentPosition).coerceAtLeast(0L)
+        "${formatRemaining(leftMs)} left · ends at ${formatClock(pausedNowMs + leftMs)}"
     }
 
     DisposableEffect(castContext, item) {
@@ -350,6 +463,9 @@ fun PlayerScreen(item: NowPlaying, db: CatalogDatabase, api: XtreamApi, login: P
         if (isLandscape) {
             Box(modifier = Modifier.fillMaxSize()) {
                 VideoArea(player, castDeviceName, castError, onStopCasting, Modifier.fillMaxSize())
+                if (pausedLeft != null && castDeviceName == null) {
+                    PausedLeftChip(pausedLeft, Modifier.align(Alignment.TopCenter).padding(top = 16.dp))
+                }
                 Row(
                     modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -387,11 +503,25 @@ fun PlayerScreen(item: NowPlaying, db: CatalogDatabase, api: XtreamApi, login: P
                     onStopCasting,
                     Modifier.fillMaxWidth().aspectRatio(16f / 9f)
                 )
+                if (pausedLeft != null && castDeviceName == null) {
+                    PausedLeftChip(pausedLeft, Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp))
+                }
                 if (lovable) {
                     LovedByLine(FriendsLoved.MOVIE, item.title, 0, Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp))
                 }
                 PlayerInfoPanel(item = item, db = db, api = api, modifier = Modifier.weight(1f))
             }
+        }
+        val countdown = nextCountdown
+        if (countdown != null && nextEpisode != null) {
+            NextEpisodeCard(
+                seconds = countdown,
+                label = "S${nextEpisode.season}E${nextEpisode.episodeNum}" +
+                    if (nextEpisode.title.isNotBlank()) " · ${TitleFormat.clean(nextEpisode.title)}" else "",
+                onPlayNow = playNextNow,
+                onCancel = { nextCountdown = null },
+                modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp)
+            )
         }
         if (showTrackPicker && canPickTracks) {
             TrackPickerDialog(
@@ -403,6 +533,60 @@ fun PlayerScreen(item: NowPlaying, db: CatalogDatabase, api: XtreamApi, login: P
         }
     }
 }
+
+// "32 min left · ends at 9:47" while a movie or episode is paused.
+@Composable
+private fun PausedLeftChip(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleSmall,
+        color = Color.White,
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color.Black.copy(alpha = 0.6f))
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+    )
+}
+
+// After an episode ends: the next one starts by itself when the count
+// reaches 0, or right away with Play now. Cancel stays on this one.
+@Composable
+private fun NextEpisodeCard(seconds: Int, label: String, onPlayNow: () -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .widthIn(max = 420.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text("Next episode in $seconds s", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+            Button(onClick = onPlayNow) { Text("Play now") }
+            TextButton(onClick = onCancel) { Text("Cancel") }
+        }
+    }
+}
+
+private fun formatRemaining(ms: Long): String {
+    val totalMin = ms / 60_000
+    return when {
+        totalMin >= 60 -> "%d h %02d min".format(totalMin / 60, totalMin % 60)
+        totalMin >= 1 -> "$totalMin min"
+        else -> "${ms / 1000} s"
+    }
+}
+
+private fun formatClock(epochMs: Long): String =
+    java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(Date(epochMs))
 
 // Opens the audio/subtitle picker; sits next to the Cast icon.
 @Composable
