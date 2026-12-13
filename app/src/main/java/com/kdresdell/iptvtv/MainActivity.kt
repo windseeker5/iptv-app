@@ -182,6 +182,7 @@ class MainActivity : ComponentActivity() {
         AppMemory.logDevice(applicationContext)
         AppMemory.installImageLoader(applicationContext)
         WatchHistory.init(applicationContext)
+        FriendsLoved.init(applicationContext)
         setContent {
           IptvTvTheme {
             val context = LocalContext.current
@@ -394,6 +395,38 @@ class MainActivity : ComponentActivity() {
             // whether anything is older than a day. The screen itself only
             // reads what this has already stored.
             var whatsNewVersion by remember { mutableStateOf(0) }
+
+            // "Loved it" (FriendsLoved): a failed press's message on the
+            // current page, and the press waiting for the name question.
+            var lovedMessage by remember { mutableStateOf<String?>(null) }
+            var lovedAskingName by remember { mutableStateOf<Triple<String, String, Int>?>(null) }
+            LaunchedEffect(screen) { lovedMessage = null }
+            fun sendLoved(kind: String, title: String, id: Int, loved: Boolean, newName: String? = null) {
+                coroutineScope.launch {
+                    try {
+                        val tmdb = withContext(Dispatchers.IO) { channelDb.tmdbOf(kind, id) }
+                        FriendsLoved.setLoved(credentials, kind, title, tmdb, loved, newName)
+                        lovedMessage = null
+                        // Shows in Discover's "Loved by friends" right away.
+                        FriendsLoved.refreshIfStale(credentials, force = true)
+                        if (FriendsLoved.rematchIfNeeded(channelDb)) whatsNewVersion++
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        lovedMessage = e.message
+                    }
+                }
+            }
+            // kind: FriendsLoved.MOVIE or SERIES; id: the movie's stream id or the series id.
+            val toggleLoved: (String, String, Int) -> Unit = { kind, title, id ->
+                val loved = !FriendsLoved.isLoved(kind, title)
+                if (loved && FriendsLoved.name.isBlank()) {
+                    lovedAskingName = Triple(kind, title, id)
+                } else {
+                    sendLoved(kind, title, id, loved)
+                }
+            }
+
             // Settings' "Last updated" line - refreshed after the automatic
             // refresh too, not only after "Refresh list now".
             var lastListRefreshMillis by remember { mutableStateOf(channelDb.lastCatalogSyncMillis()) }
@@ -409,6 +442,9 @@ class MainActivity : ComponentActivity() {
                 // background before the slower daily refresh finishes.
                 try {
                     if (catalogRefresher.refreshWhatsIfStale()) whatsNewVersion++
+                    // What friends loved (small, from OMT): for Discover and the pages' "Loved by".
+                    FriendsLoved.refreshIfStale(credentials)
+                    if (FriendsLoved.rematchIfNeeded(channelDb)) whatsNewVersion++
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -424,6 +460,8 @@ class MainActivity : ComponentActivity() {
                         if (autoRefreshing) AppLog.log("Automatic list refresh started")
                         val startedAt = System.currentTimeMillis()
                         if (catalogRefresher.refreshIfStale()) whatsNewVersion++
+                        // A new catalog: find friends' picks in it again.
+                        if (FriendsLoved.rematchIfNeeded(channelDb)) whatsNewVersion++
                         if (autoRefreshing) {
                             AppLog.log("Automatic list refresh finished in ${(System.currentTimeMillis() - startedAt) / 1000} s")
                         }
@@ -783,6 +821,10 @@ class MainActivity : ComponentActivity() {
                             AppLog.log("What's New failed: ${e.javaClass.simpleName}: ${e.message}")
                             LoadState.Error(e.message ?: "Unknown error")
                         }
+                        // Friends' picks are shown from the copy kept on the
+                        // device; a newer list from OMT redraws the screen.
+                        FriendsLoved.refreshIfStale(credentials)
+                        if (FriendsLoved.rematchIfNeeded(channelDb)) whatsNewVersion++
                     }
                     WithRail(selected = currentScreen.toRailItem(), onSelectRail = onSelectRail, hasSettingsAlert = availableUpdate != null, onExitApp = onExitApp) {
                         WhatsNewScreen(
@@ -831,6 +873,10 @@ class MainActivity : ComponentActivity() {
                             seriesName = currentScreen.series.name,
                             seriesCover = currentScreen.series.cover,
                             state = episodesState,
+                            isLoved = FriendsLoved.isLoved(FriendsLoved.SERIES, currentScreen.series.name),
+                            lovedBy = FriendsLoved.lovedBy(FriendsLoved.SERIES, currentScreen.series.name, currentScreen.series.tmdb),
+                            lovedMessage = lovedMessage,
+                            onToggleLoved = { toggleLoved(FriendsLoved.SERIES, currentScreen.series.name, currentScreen.series.seriesId) },
                             onSelectEpisode = { episode ->
                                 screen = Screen.NowPlaying(
                                     PlayableItem.Episode(
@@ -870,7 +916,11 @@ class MainActivity : ComponentActivity() {
                             isSaved = isMovieSaved(movie.streamId),
                             onPlay = { screen = Screen.NowPlaying(PlayableItem.Vod(movie), returnTo = currentScreen) },
                             onStartOver = { screen = Screen.NowPlaying(PlayableItem.Vod(movie, fromStart = true), returnTo = currentScreen) },
-                            onToggleSaved = { toggleMovieSaved(movie) }
+                            onToggleSaved = { toggleMovieSaved(movie) },
+                            isLoved = FriendsLoved.isLoved(FriendsLoved.MOVIE, movie.name),
+                            lovedBy = FriendsLoved.lovedBy(FriendsLoved.MOVIE, movie.name, movie.tmdb),
+                            lovedMessage = lovedMessage,
+                            onToggleLoved = { toggleLoved(FriendsLoved.MOVIE, movie.name, movie.streamId) }
                         )
                     }
                 }
@@ -1016,6 +1066,16 @@ class MainActivity : ComponentActivity() {
                 if (autoRefreshing && listRefreshStep == null) {
                     AutoRefreshNotice()
                 }
+            }
+            lovedAskingName?.let { (kind, title, id) ->
+                LovedNameDialog(
+                    initial = "",
+                    onSave = { name ->
+                        lovedAskingName = null
+                        sendLoved(kind, title, id, loved = true, newName = name)
+                    },
+                    onCancel = { lovedAskingName = null }
+                )
             }
             if (showExitConfirm) {
                 ExitConfirmDialog(

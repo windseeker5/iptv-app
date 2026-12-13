@@ -21,6 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -46,13 +48,20 @@ fun SeriesEpisodesScreen(
     seriesName: String,
     seriesCover: String,
     state: LoadState<SeriesDetails>,
-    onSelectEpisode: (SeriesEpisode) -> Unit
+    onSelectEpisode: (SeriesEpisode) -> Unit,
+    // FriendsLoved, as on the movie page.
+    isLoved: Boolean = false,
+    lovedBy: String = "",
+    lovedMessage: String? = null,
+    onToggleLoved: () -> Unit = {}
 ) {
     val onBackground = MaterialTheme.colorScheme.onBackground
     val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
     val firstItemFocus = remember { FocusRequester() }
     // "Season N" titles live inside their episode's item, so list index = lazy index.
-    val wrap = rememberListWrap(count = (state as? LoadState.Success)?.data?.episodes?.size ?: 0)
+    // No wrap from the first episode: Up from it reaches "Loved it" above.
+    val wrap = rememberListWrap(count = (state as? LoadState.Success)?.data?.episodes?.size ?: 0, wrapUpFromFirst = false)
+    val focusManager = LocalFocusManager.current
 
     // See CategoryListScreen for why this is needed - without it, D-pad
     // focus lands nowhere when this screen opens.
@@ -87,7 +96,13 @@ fun SeriesEpisodesScreen(
             description = (state as? LoadState.Success)?.data?.description.orEmpty(),
             rating = (state as? LoadState.Success)?.data?.rating.orEmpty(),
             headingColor = onBackground,
-            bodyColor = onSurfaceVariant
+            bodyColor = onSurfaceVariant,
+            isLoved = isLoved,
+            lovedBy = lovedBy,
+            lovedMessage = lovedMessage,
+            onToggleLoved = onToggleLoved,
+            // A Card swallows Down on this hardware (see PrimaryActionButton).
+            onLovedDown = { focusManager.moveFocus(FocusDirection.Down) }
         )
         Box(modifier = Modifier.fillMaxSize()) {
             when (state) {
@@ -155,7 +170,12 @@ private fun SeriesHeader(
     description: String,
     rating: String,
     headingColor: androidx.compose.ui.graphics.Color,
-    bodyColor: androidx.compose.ui.graphics.Color
+    bodyColor: androidx.compose.ui.graphics.Color,
+    isLoved: Boolean,
+    lovedBy: String,
+    lovedMessage: String?,
+    onToggleLoved: () -> Unit,
+    onLovedDown: () -> Boolean
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(20.dp), modifier = Modifier.padding(bottom = 20.dp)) {
         Box(
@@ -183,8 +203,18 @@ private fun SeriesHeader(
                 Text(text = "★ $rating", style = MaterialTheme.typography.labelMedium, color = bodyColor)
             }
             if (description.isNotBlank()) {
-                Text(text = description, style = MaterialTheme.typography.bodyMedium, color = bodyColor, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                Text(text = description, style = MaterialTheme.typography.bodyMedium, color = bodyColor, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                LoveButton(
+                    isLoved = isLoved,
+                    onClick = onToggleLoved,
+                    size = 40.dp,
+                    onDirectionDown = onLovedDown
+                )
+                if (lovedBy.isNotBlank()) LovedByLine(lovedBy)
+            }
+            lovedMessage?.let { Text(text = it, style = MaterialTheme.typography.labelMedium, color = bodyColor) }
         }
     }
 }

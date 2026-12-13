@@ -54,8 +54,13 @@ object AppMemory {
             .setBufferDurationsMs(
                 /* minBufferMs = */ if (weak) 10_000 else 15_000,
                 /* maxBufferMs = */ if (weak) 30_000 else 50_000,
-                /* bufferForPlaybackMs = */ 2_500,
-                /* bufferForPlaybackAfterRebufferMs = */ 5_000
+                // How much video must arrive before the picture starts:
+                // ExoPlayer's own defaults (1 s, 2 s after a stall). 0.23 had
+                // 2.5 s / 5 s, and since a live channel arrives in real time
+                // that meant 3-4 s of black on every channel start (guide ->
+                // full screen, seen on the Chromecast). No memory cost.
+                /* bufferForPlaybackMs = */ 1_000,
+                /* bufferForPlaybackAfterRebufferMs = */ 2_000
             )
             .setTargetBufferBytes((if (weak) 40 else 80) * 1024 * 1024)
             .setPrioritizeTimeOverSizeThresholds(false)

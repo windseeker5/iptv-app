@@ -844,6 +844,21 @@ class LiveChannelDatabase(context: Context) :
         }
     }
 
+    // FriendsLoved: only the movie ("movie") or series ("tv") rows that may be
+    // one of the friends' picks - their TMDB id, or a word of their title in
+    // the simplified name - in one pass of SQLite's own, so the Kotlin side
+    // only checks a handful of rows instead of the whole catalog.
+    fun forEachCatalogRowLike(kind: String, tmdbs: Collection<Int>, words: Collection<String>, onRow: (id: Int, name: String, tmdb: Int) -> Unit) {
+        if (tmdbs.isEmpty() && words.isEmpty()) return
+        val (table, idColumn) = if (kind == "movie") "vod_streams" to "stream_id" else "series" to "series_id"
+        val where = (listOfNotNull(if (tmdbs.isNotEmpty()) "tmdb IN (${tmdbs.joinToString(",") { "?" }})" else null) +
+            words.map { "name_normalized LIKE ?" }).joinToString(" OR ")
+        val args = tmdbs.map { it.toString() } + words.map { "%$it%" }
+        readableDatabase.rawQuery("SELECT $idColumn, name, tmdb FROM $table WHERE $where", args.toTypedArray()).use { cursor ->
+            while (cursor.moveToNext()) onRow(cursor.getInt(0), cursor.getString(1) ?: "", cursor.getInt(2))
+        }
+    }
+
     // An empty match (catalog not downloaded yet) keeps what we have.
     fun replaceWhatsMatches(matches: List<WhatsLists.Match>): Boolean {
         if (matches.isEmpty()) return false
@@ -1122,6 +1137,15 @@ class LiveChannelDatabase(context: Context) :
             }
         }
         return results
+    }
+
+    // "Loved it": the provider's TMDB id of a movie or series (0 = none),
+    // since a title opened from Search or My Librairie doesn't carry it.
+    fun tmdbOf(kind: String, id: Int): Int {
+        val sql = if (kind == "movie") "SELECT tmdb FROM vod_streams WHERE stream_id = ?" else "SELECT tmdb FROM series WHERE series_id = ?"
+        readableDatabase.rawQuery(sql, arrayOf(id.toString())).use { c ->
+            return if (c.moveToFirst()) c.getInt(0) else 0
+        }
     }
 
     // Ask JP: the channel, movie or series an answer points to, by its id.

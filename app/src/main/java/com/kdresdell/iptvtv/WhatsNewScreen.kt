@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.tv.material3.Icon
+import com.kdresdell.iptvtv.theme.RailIcons
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyListScope
@@ -39,7 +42,13 @@ import java.util.Locale
 data class WhatsNewRow(
     val title: String,
     val movies: List<VodStream> = emptyList(),
-    val series: List<SeriesShow> = emptyList()
+    val series: List<SeriesShow> = emptyList(),
+    // "Loved by friends" only: who loved each title, by "movie:<id>" /
+    // "series:<id>" (the two id ranges overlap), shown under the poster
+    // instead of the IMDb score.
+    val lovedBy: Map<String, String> = emptyMap(),
+    // Friends' row: movies and series mixed, in this order (kind, id).
+    val order: List<Pair<String, Int>> = emptyList()
 )
 
 data class WhatsNewContent(val rows: List<WhatsNewRow>) {
@@ -49,6 +58,9 @@ data class WhatsNewContent(val rows: List<WhatsNewRow>) {
     companion object {
         fun load(db: LiveChannelDatabase): WhatsNewContent = WhatsNewContent(
             listOf(
+                // What friends loved first (FriendsLoved): movies and series
+                // together, newest first.
+                friendsRow(db),
                 // Latest first (English, then French), the "hot" lists last.
                 WhatsNewRow("Latest movies", movies = db.whatsMovies("new", "en")),
                 WhatsNewRow("Latest series", series = db.whatsSeries("new", "en")),
@@ -60,8 +72,26 @@ data class WhatsNewContent(val rows: List<WhatsNewRow>) {
                 WhatsNewRow("Meilleures séries de tous les temps (français)", series = db.whatsSeries("hot", "fr"))
             ).filter { it.movies.isNotEmpty() || it.series.isNotEmpty() }
         )
+
+        // The other rows hold only movies or only series; this one mixes
+        // both, so it keeps them in their own lists plus the pick order.
+        private fun friendsRow(db: LiveChannelDatabase): WhatsNewRow {
+            val matches = FriendsLoved.matches(db)
+            val order = matches.map { if (it.movie != null) FriendsLoved.MOVIE to it.movie.streamId else FriendsLoved.SERIES to it.series!!.seriesId }
+            return WhatsNewRow(
+                title = FRIENDS_ROW_TITLE,
+                movies = matches.mapNotNull { it.movie },
+                series = matches.mapNotNull { it.series },
+                order = order,
+                lovedBy = matches.zip(order).associate { (m, entry) ->
+                    "${entry.first}:${entry.second}" to FriendsLoved.namesLabel(m.pick.names)
+                }
+            )
+        }
     }
 }
+
+const val FRIENDS_ROW_TITLE = "Loved by friends"
 
 @Composable
 fun WhatsNewScreen(
@@ -140,7 +170,9 @@ fun WhatsNewScreen(
                         DiscoverHeader(whatsStatus, whatsRefreshing, onRefreshWhats, Modifier.padding(horizontal = 12.dp))
                     }
                     data.rows.forEachIndexed { index, row ->
-                        if (row.movies.isNotEmpty()) {
+                        if (row.order.isNotEmpty()) {
+                            friendsRow(row, index, ::focusFor, isMovieSaved, isSeriesSaved, onPlayMovie, onOpenEpisodes, onToggleMovieSaved, onToggleSeriesSaved)
+                        } else if (row.movies.isNotEmpty()) {
                             movieRow(row.title, row.movies, index, ::focusFor, isMovieSaved, onPlayMovie, onToggleMovieSaved)
                         } else {
                             seriesRow(row.title, row.series, index, ::focusFor, isSeriesSaved, onOpenEpisodes, onToggleSeriesSaved)
@@ -228,6 +260,54 @@ private fun LazyListScope.movieRow(
     }
 }
 
+// "Loved by friends": movies and series mixed, newest pick first, with who
+// loved it under each poster.
+private fun LazyListScope.friendsRow(
+    row: WhatsNewRow,
+    rowIndex: Int,
+    focusFor: (Int, Boolean) -> Modifier,
+    isMovieSaved: (Int) -> Boolean,
+    isSeriesSaved: (Int) -> Boolean,
+    onPlay: (VodStream) -> Unit,
+    onOpen: (SeriesShow) -> Unit,
+    onToggleMovieSaved: (VodStream) -> Unit,
+    onToggleSeriesSaved: (SeriesShow) -> Unit
+) {
+    val movies = row.movies.associateBy { it.streamId }
+    val shows = row.series.associateBy { it.seriesId }
+    item {
+        PosterRow(title = row.title) {
+            itemsIndexed(row.order, key = { _, entry -> "${entry.first}:${entry.second}" }) { index, (kind, id) ->
+                val movie = if (kind == FriendsLoved.MOVIE) movies[id] else null
+                val show = if (kind == FriendsLoved.SERIES) shows[id] else null
+                when {
+                    movie != null -> PosterWithCaption(
+                        title = movie.name,
+                        cover = movie.streamIcon,
+                        imdbRating = 0.0,
+                        isSaved = isMovieSaved(movie.streamId),
+                        onOpen = { onPlay(movie) },
+                        onToggleSaved = { onToggleMovieSaved(movie) },
+                        cardModifier = focusFor(rowIndex, index == 0),
+                        movieId = movie.streamId,
+                        lovedBy = row.lovedBy["$kind:$id"]
+                    )
+                    show != null -> PosterWithCaption(
+                        title = show.name,
+                        cover = show.cover,
+                        imdbRating = 0.0,
+                        isSaved = isSeriesSaved(show.seriesId),
+                        onOpen = { onOpen(show) },
+                        onToggleSaved = { onToggleSeriesSaved(show) },
+                        cardModifier = focusFor(rowIndex, index == 0),
+                        lovedBy = row.lovedBy["$kind:$id"]
+                    )
+                }
+            }
+        }
+    }
+}
+
 private fun LazyListScope.seriesRow(
     title: String,
     shows: List<SeriesShow>,
@@ -287,7 +367,9 @@ private fun PosterWithCaption(
     onOpen: () -> Unit,
     onToggleSaved: () -> Unit,
     cardModifier: Modifier,
-    movieId: Int? = null
+    movieId: Int? = null,
+    // Friends' row: "Jerome" / "Jerome + 2" instead of the IMDb score.
+    lovedBy: String? = null
 ) {
     val shown = displayTitle(title)
     Column(
@@ -310,7 +392,23 @@ private fun PosterWithCaption(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        if (imdbRating > 0) {
+        if (lovedBy != null) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(
+                    imageVector = RailIcons.Heart,
+                    contentDescription = null,
+                    tint = LocalAppColors.current.vividAccent,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = lovedBy,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LocalAppColors.current.vividAccent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        } else if (imdbRating > 0) {
             Text(
                 text = String.format(Locale.US, "IMDb %.1f", imdbRating),
                 style = MaterialTheme.typography.labelSmall,
@@ -322,7 +420,8 @@ private fun PosterWithCaption(
 
 // "EN - Moana (2026)" / "FR - Dune (2024) VOSTFR" / "QC - Loups-Garous (2024)"
 // -> "Moana" / "Dune" / "Loups-Garous".
-private val LANGUAGE_PREFIX = Regex("^(?:EN|FR|QC)[ :.\\-]+")
+// Friends' row: any provider code too ("NF - ", "NF-DO - ").
+private val LANGUAGE_PREFIX = Regex("^(?:[A-Z0-9]{2,5}(?:-[A-Z0-9]{2,5})?\\s+[-|]\\s+|(?:EN|FR|QC)[ :.\\-]+)")
 private val TRAILING_TAGS = Regex("(\\s*\\([^)]*\\))+\\s*$")
 
 private fun displayTitle(raw: String): String {
