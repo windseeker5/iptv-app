@@ -47,6 +47,15 @@ fun WatchPlaybackHealth(player: ExoPlayer, contentId: Int, isLive: Boolean, titl
             ) {
                 AppLog.log("Playing $name: ${describe(format)}, ${freeMemoryMb(context)} MB free on the box")
             }
+
+            // How long the screen stayed black: from opening this channel or
+            // show to its first picture (the guide -> full screen wait).
+            private var firstShown = false
+            override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
+                if (firstShown) return
+                firstShown = true
+                AppLog.log("First picture of $name after ${SystemClock.elapsedRealtime() - startedAt} ms")
+            }
         }
         player.addAnalyticsListener(formatListener)
 

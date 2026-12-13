@@ -31,7 +31,7 @@ import kotlin.math.roundToInt
 // measured from the timestamps of the first frames instead.
 //
 // Live channels too since 0.20, but only when the feed doesn't already fit
-// the TV's current rate: most channels are 59.94fps and the TV already runs
+// the TV's current rate (within 0.2%, see LIVE_TOLERANCE): most channels are 59.94fps and the TV already runs
 // at 59.94Hz, so zapping between them never blanks the screen. A 50fps or
 // 60.000fps feed on a 59.94Hz TV has to repeat or skip a frame on a steady
 // rhythm - a subtle stutter ("tired eyes") that was reported on sports
@@ -63,7 +63,7 @@ fun MatchDisplayFrameRate(player: ExoPlayer, contentId: Int, isLive: Boolean, ac
         fun switchTo(fps: Float) {
             val display = window.decorView.display ?: return
             val current = display.mode
-            if (isLive && isMultiple(current.refreshRate, fps)) {
+            if (isLive && isMultiple(current.refreshRate, fps, LIVE_TOLERANCE)) {
                 AppLog.log("Video rhythm: feed ${fps.pretty()}fps, TV ${current.refreshRate.pretty()}Hz - OK")
                 return
             }
@@ -143,10 +143,17 @@ private fun bestModeFor(fps: Float, display: Display): Display.Mode? {
         .maxByOrNull { it.refreshRate }
 }
 
-private fun isMultiple(refreshRate: Float, fps: Float): Boolean {
+private fun isMultiple(refreshRate: Float, fps: Float, tolerance: Float = 0.0005f): Boolean {
     val multiple = (refreshRate / fps).roundToInt()
-    return multiple >= 1 && abs(refreshRate - multiple * fps) / refreshRate < 0.0005f
+    return multiple >= 1 && abs(refreshRate - multiple * fps) / refreshRate < tolerance
 }
+
+// Live only: a 30fps feed on a 59.94Hz TV (0.1% off) repeats one frame
+// every ~33 s, which nobody sees, but switching the TV to 60Hz blanked the
+// screen 2-4 s on every guide -> full screen (Super Ecran, office
+// Chromecast, 2026-12-13). Only a real mismatch (50/25fps sports on a
+// 59.94Hz TV) is worth a switch.
+private const val LIVE_TOLERANCE = 0.002f
 
 private fun Float.pretty(): String = String.format(java.util.Locale.US, "%.2f", this).trimEnd('0').trimEnd('.')
 
