@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -58,7 +61,13 @@ fun MovieDetailsScreen(
     isSaved: Boolean,
     onPlay: () -> Unit,
     onStartOver: () -> Unit,
-    onToggleSaved: () -> Unit
+    onToggleSaved: () -> Unit,
+    // FriendsLoved: whether this TV loved it, who else did ("" = nobody),
+    // and a failed press's message.
+    isLoved: Boolean = false,
+    lovedBy: String = "",
+    lovedMessage: String? = null,
+    onToggleLoved: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val background = MaterialTheme.colorScheme.background
@@ -151,6 +160,10 @@ fun MovieDetailsScreen(
                     Text(text = meta, style = MaterialTheme.typography.labelLarge, color = onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
 
+                if (lovedBy.isNotBlank()) {
+                    LovedByLine(lovedBy)
+                }
+
                 if (canResume && watch != null) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         WatchProgressBar(watch.fraction, modifier = Modifier.width(240.dp))
@@ -178,9 +191,18 @@ fun MovieDetailsScreen(
                     Text(text = "Cast: $it", style = MaterialTheme.typography.labelMedium, color = onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
 
+                // Up to five buttons (Resume, Start over, Trailer, My Librairie,
+                // Loved it) don't fit beside the poster: the row slides
+                // sideways with focus instead of squeezing the labels onto two
+                // lines. The padding keeps a focused button's scale-up from
+                // being clipped by the scrolling row.
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.padding(top = 12.dp)
+                    modifier = Modifier
+                        .padding(top = 4.dp)
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(vertical = 8.dp, horizontal = 6.dp)
                 ) {
                     PrimaryActionButton(
                         text = if (canResume) "▶  Resume" else "▶  Play",
@@ -204,12 +226,31 @@ fun MovieDetailsScreen(
                         text = if (isSaved) "✓  In My Librairie" else "+  My Librairie",
                         onClick = onToggleSaved
                     )
+                    PrimaryActionButton(
+                        text = if (isLoved) "✓  Loved it" else "Loved it",
+                        onClick = onToggleLoved
+                    )
                 }
-                message?.let {
+                (lovedMessage ?: message)?.let {
                     Text(text = it, style = MaterialTheme.typography.labelMedium, color = onSurfaceVariant)
                 }
             }
         }
+    }
+}
+
+// "Loved by Jerome, Luc" with a small heart, on the movie and series pages.
+@Composable
+fun LovedByLine(names: String, modifier: Modifier = Modifier) {
+    val accent = LocalAppColors.current.vividAccent
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = modifier) {
+        androidx.tv.material3.Icon(
+            imageVector = com.kdresdell.iptvtv.theme.RailIcons.Heart,
+            contentDescription = null,
+            tint = accent,
+            modifier = Modifier.size(18.dp)
+        )
+        Text(text = "Loved by $names", style = MaterialTheme.typography.labelLarge, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
