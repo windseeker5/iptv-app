@@ -147,6 +147,7 @@ private fun SectionHeader(title: String, count: Int) {
 fun EpisodePickerScreen(
     series: SeriesShow,
     api: XtreamApi,
+    login: ProviderCredentials,
     onPlay: (NowPlaying) -> Unit,
     onBack: () -> Unit
 ) {
@@ -162,7 +163,19 @@ fun EpisodePickerScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         Button(onClick = onBack) { Text("Back") }
-        Text(series.name, modifier = Modifier.padding(16.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(series.name, modifier = Modifier.weight(1f))
+            LoveButton(kind = FriendsLoved.SERIES, title = series.name, tmdb = series.tmdb, login = login)
+        }
+        LovedByLine(
+            kind = FriendsLoved.SERIES,
+            title = series.name,
+            tmdb = series.tmdb,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+        )
         when (val state = episodes) {
             is LoadState.Loading -> Text("Loading episodes...", modifier = Modifier.padding(16.dp))
             is LoadState.Error -> Text("Error: ${state.message}", modifier = Modifier.padding(16.dp))

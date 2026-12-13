@@ -619,6 +619,21 @@ class CatalogDatabase(context: Context) : SQLiteOpenHelper(context, "catalog.db"
         return results
     }
 
+    // FriendsLoved: only the movie ("movie") or series ("tv") rows that may be
+    // one of the friends' picks - their TMDB id, or a word of their title in
+    // the simplified name - in one pass of SQLite's own, so the Kotlin side
+    // only checks a handful of rows instead of the whole catalog.
+    fun forEachCatalogRowLike(kind: String, tmdbs: Collection<Int>, words: Collection<String>, onRow: (id: Int, name: String, tmdb: Int) -> Unit) {
+        if (tmdbs.isEmpty() && words.isEmpty()) return
+        val (table, idColumn) = if (kind == "movie") "vod_streams" to "stream_id" else "series" to "series_id"
+        val where = (listOfNotNull(if (tmdbs.isNotEmpty()) "tmdb IN (${tmdbs.joinToString(",") { "?" }})" else null) +
+            words.map { "name_normalized LIKE ?" }).joinToString(" OR ")
+        val args = tmdbs.map { it.toString() } + words.map { "%$it%" }
+        readableDatabase.rawQuery("SELECT $idColumn, name, tmdb FROM $table WHERE $where", args.toTypedArray()).use { cursor ->
+            while (cursor.moveToNext()) onRow(cursor.getInt(0), cursor.getString(1) ?: "", cursor.getInt(2))
+        }
+    }
+
     // Ask JP: the channel, movie or series an answer points to, by its id.
     fun findById(kind: String, id: Int): SearchResult? {
         val args = arrayOf(id.toString())
