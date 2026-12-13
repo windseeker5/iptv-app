@@ -25,8 +25,9 @@ import org.json.JSONObject
 // this app already plays with (same door as Ask JP: no account, no setup).
 // OMT keeps only what people press, never what they watch or finish.
 //
-// Discover then shows "Loved by friends" first: what the others loved, newest
-// first, found in THIS device's catalog (by TMDB id, else by title + year),
+// Discover then shows "Loved by friends" first: what everyone loved, this
+// TV's own picks too (Ken: "I loved it and I don't see it"), newest first,
+// found in THIS device's catalog (by TMDB id, else by title + year),
 // since a friend may have another provider that spells titles differently.
 //
 // Same file in the other app (app/ and android-app/), keep them in step.
@@ -61,7 +62,7 @@ object FriendsLoved {
     var mine by mutableStateOf<Set<String>>(emptySet())
         private set
 
-    /** What the others loved, newest first (cached, so Discover shows it before the network answers). */
+    /** What everyone loved, this login too, newest first (cached, so Discover shows it before the network answers). */
     var friends by mutableStateOf<List<FriendPick>>(emptyList())
         private set
 
@@ -87,18 +88,35 @@ object FriendsLoved {
         }.getOrDefault(emptyList())
     }
 
-    // "movie|dune part two|2024": the provider's language prefix and tags
-    // don't count, so EN and FR copies of a title are the same pick.
+    // "movie|dune part two|2024": the provider's prefix and tags don't
+    // count, so the EN, FR, NF or DE copy of a title is the same pick.
     fun key(kind: String, title: String, year: Int = releaseYearFromName(title)): String =
-        "$kind|${WhatsLists.titleKey(title)}|$year"
+        "$kind|${titleKey(title)}|$year"
+
+    // WhatsLists.titleKey only knows EN / FR / QC (it must match OMT's
+    // whats.py), but providers prefix much more: "NF - House of Guinness",
+    // "NF-DO - ...", "DE - ...". Any short code before " - " goes first.
+    // Same rule as pick_title in OMT's loved.py.
+    private val ANY_PREFIX = Regex("^[A-Z0-9]{2,5}(?:-[A-Z0-9]{2,5})?\\s+[-|]\\s+")
+    fun titleKey(title: String): String = WhatsLists.titleKey(ANY_PREFIX.replace(title, ""))
 
     fun isLoved(kind: String, title: String): Boolean = key(kind, title) in mine
 
-    /** Friends who loved this title ("" = none): "Jerome", "Jerome, Luc" or "Jerome + 2". */
+    /**
+     * Who loved this title, for the movie and series pages ("" = nobody but
+     * maybe you: the filled heart already says that). This TV shows as
+     * "you": "Jerome", "you, Jerome", "you + 2".
+     */
     fun lovedBy(kind: String, title: String, tmdb: Int): String {
-        val k = key(kind, title)
-        val pick = friends.firstOrNull { it.kind == kind && ((tmdb > 0 && it.tmdb == tmdb) || key(it.kind, it.title, it.year) == k) }
-        return pick?.let { namesLabel(it.names) }.orEmpty()
+        val titleKey = titleKey(title)
+        val year = releaseYearFromName(title)
+        val names = friends.filter {
+            it.kind == kind && ((tmdb > 0 && it.tmdb == tmdb) ||
+                (titleKey(it.title) == titleKey && (it.year == year || it.year == 0 || year == 0)))
+        }.flatMap { it.names }.distinct()
+        val others = names.filter { it != name }
+        if (others.isEmpty()) return ""
+        return namesLabel(if (isLoved(kind, title)) listOf("you") + others else others)
     }
 
     fun namesLabel(names: List<String>): String = when (names.size) {
@@ -151,8 +169,8 @@ object FriendsLoved {
     }
 
     /** Fetches the friends list when it's older than a few minutes. True when it changed. */
-    suspend fun refreshIfStale(login: ProviderCredentials): Boolean {
-        if (!login.isComplete || System.currentTimeMillis() - friendsFetchedAt < FRIENDS_MAX_AGE_MS) return false
+    suspend fun refreshIfStale(login: ProviderCredentials, force: Boolean = false): Boolean {
+        if (!login.isComplete || (!force && System.currentTimeMillis() - friendsFetchedAt < FRIENDS_MAX_AGE_MS)) return false
         return try {
             val body = post("/api/app/friends", login, JSONObject())
             friendsFetchedAt = System.currentTimeMillis()
@@ -176,14 +194,24 @@ object FriendsLoved {
     /** Discover's row: the picks found in this catalog, from the last match (fast: id lookups only). */
     fun matches(db: LiveChannelDatabase): List<FriendMatch> {
         val byKey = friends.associateBy { key(it.kind, it.title, it.year) }
-        return matched.mapNotNull { (pickKey, kind, id) ->
-            val pick = byKey[pickKey] ?: return@mapNotNull null
-            when (val hit = db.findById(kind, id)) {
-                is SearchResult.Vod -> FriendMatch(pick, movie = hit.movie)
-                is SearchResult.Series -> FriendMatch(pick, series = hit.series)
+        // Several picks can be the same show here: a friend loved the "NF-DO"
+        // copy, another a copy with no year, a third the "EN" one, each found
+        // on a different row of this catalog. One poster per show (same
+        // title and year as this catalog spells it), with all their names,
+        // the newest pick's copy first. Two posters with the same id would
+        // also crash the row (LazyRow keys).
+        val merged = LinkedHashMap<String, FriendMatch>()
+        for ((pickKey, kind, id) in matched) {
+            val pick = byKey[pickKey] ?: continue
+            val hit = when (val found = db.findById(kind, id)) {
+                is SearchResult.Vod -> FriendMatch(pick, movie = found.movie)
+                is SearchResult.Series -> FriendMatch(pick, series = found.series)
                 else -> null
-            }
+            } ?: continue
+            val show = key(kind, hit.movie?.name ?: hit.series!!.name)
+            merged[show] = merged[show]?.let { it.copy(pick = it.pick.copy(names = (it.pick.names + pick.names).distinct())) } ?: hit
         }
+        return merged.values.toList()
     }
 
     /**
@@ -226,11 +254,11 @@ object FriendsLoved {
             val ofKind = picks.filter { it.kind == kind }
             if (ofKind.isEmpty()) continue
             val byTmdb = ofKind.filter { it.tmdb > 0 }.groupBy { it.tmdb }
-            val byTitle = ofKind.groupBy { WhatsLists.titleKey(it.title) }
+            val byTitle = ofKind.groupBy { titleKey(it.title) }
             // The longest word of each title is enough to find every copy of it.
             val words = byTitle.keys.mapNotNull { k -> k.split(' ').maxByOrNull { it.length }?.takeIf { it.isNotEmpty() } }.toSet()
             db.forEachCatalogRowLike(table, byTmdb.keys, words) { id, rowName, tmdb ->
-                val titleKey = WhatsLists.titleKey(rowName)
+                val titleKey = titleKey(rowName)
                 val year = releaseYearFromName(rowName)
                 val candidates = (if (tmdb > 0) byTmdb[tmdb].orEmpty() else emptyList()) +
                     byTitle[titleKey].orEmpty().filter { p ->

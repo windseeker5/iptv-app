@@ -420,7 +420,8 @@ private fun PosterWithCaption(
 
 // "EN - Moana (2026)" / "FR - Dune (2024) VOSTFR" / "QC - Loups-Garous (2024)"
 // -> "Moana" / "Dune" / "Loups-Garous".
-private val LANGUAGE_PREFIX = Regex("^(?:EN|FR|QC)[ :.\\-]+")
+// Friends' row: any provider code too ("NF - ", "NF-DO - ").
+private val LANGUAGE_PREFIX = Regex("^(?:[A-Z0-9]{2,5}(?:-[A-Z0-9]{2,5})?\\s+[-|]\\s+|(?:EN|FR|QC)[ :.\\-]+)")
 private val TRAILING_TAGS = Regex("(\\s*\\([^)]*\\))+\\s*$")
 
 private fun displayTitle(raw: String): String {

@@ -290,34 +290,6 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            // "Loved it" (FriendsLoved): a failed press's message on the
-            // current page, and the press waiting for the name question.
-            var lovedMessage by remember { mutableStateOf<String?>(null) }
-            var lovedAskingName by remember { mutableStateOf<Triple<String, String, Int>?>(null) }
-            LaunchedEffect(screen) { lovedMessage = null }
-            fun sendLoved(kind: String, title: String, id: Int, loved: Boolean, newName: String? = null) {
-                coroutineScope.launch {
-                    try {
-                        val tmdb = withContext(Dispatchers.IO) { channelDb.tmdbOf(kind, id) }
-                        FriendsLoved.setLoved(credentials, kind, title, tmdb, loved, newName)
-                        lovedMessage = null
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        lovedMessage = e.message
-                    }
-                }
-            }
-            // kind: FriendsLoved.MOVIE or SERIES; id: the movie's stream id or the series id.
-            val toggleLoved: (String, String, Int) -> Unit = { kind, title, id ->
-                val loved = !FriendsLoved.isLoved(kind, title)
-                if (loved && FriendsLoved.name.isBlank()) {
-                    lovedAskingName = Triple(kind, title, id)
-                } else {
-                    sendLoved(kind, title, id, loved)
-                }
-            }
-
             // Tracks whichever live channel is currently showing, so the next
             // cold start can resume it (see the startup `when` above).
             LaunchedEffect(screen) {
@@ -423,6 +395,38 @@ class MainActivity : ComponentActivity() {
             // whether anything is older than a day. The screen itself only
             // reads what this has already stored.
             var whatsNewVersion by remember { mutableStateOf(0) }
+
+            // "Loved it" (FriendsLoved): a failed press's message on the
+            // current page, and the press waiting for the name question.
+            var lovedMessage by remember { mutableStateOf<String?>(null) }
+            var lovedAskingName by remember { mutableStateOf<Triple<String, String, Int>?>(null) }
+            LaunchedEffect(screen) { lovedMessage = null }
+            fun sendLoved(kind: String, title: String, id: Int, loved: Boolean, newName: String? = null) {
+                coroutineScope.launch {
+                    try {
+                        val tmdb = withContext(Dispatchers.IO) { channelDb.tmdbOf(kind, id) }
+                        FriendsLoved.setLoved(credentials, kind, title, tmdb, loved, newName)
+                        lovedMessage = null
+                        // Shows in Discover's "Loved by friends" right away.
+                        FriendsLoved.refreshIfStale(credentials, force = true)
+                        if (FriendsLoved.rematchIfNeeded(channelDb)) whatsNewVersion++
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        lovedMessage = e.message
+                    }
+                }
+            }
+            // kind: FriendsLoved.MOVIE or SERIES; id: the movie's stream id or the series id.
+            val toggleLoved: (String, String, Int) -> Unit = { kind, title, id ->
+                val loved = !FriendsLoved.isLoved(kind, title)
+                if (loved && FriendsLoved.name.isBlank()) {
+                    lovedAskingName = Triple(kind, title, id)
+                } else {
+                    sendLoved(kind, title, id, loved)
+                }
+            }
+
             // Settings' "Last updated" line - refreshed after the automatic
             // refresh too, not only after "Refresh list now".
             var lastListRefreshMillis by remember { mutableStateOf(channelDb.lastCatalogSyncMillis()) }

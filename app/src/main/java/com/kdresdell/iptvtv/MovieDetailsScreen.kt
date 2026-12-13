@@ -226,9 +226,10 @@ fun MovieDetailsScreen(
                         text = if (isSaved) "✓  In My Librairie" else "+  My Librairie",
                         onClick = onToggleSaved
                     )
-                    PrimaryActionButton(
-                        text = if (isLoved) "✓  Loved it" else "Loved it",
-                        onClick = onToggleLoved
+                    LoveButton(
+                        isLoved = isLoved,
+                        onClick = onToggleLoved,
+                        modifier = Modifier.align(Alignment.CenterVertically)
                     )
                 }
                 (lovedMessage ?: message)?.let {

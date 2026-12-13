@@ -64,14 +64,19 @@ fun LovedNameDialog(
     LaunchedEffect(Unit) { runCatching { fieldFocus.requestFocus() } }
 
     Popup(
-        alignment = Alignment.Center,
+        alignment = Alignment.TopCenter,
         onDismissRequest = onCancel,
         properties = PopupProperties(focusable = true, dismissOnClickOutside = false)
     ) {
         // A solid card on a dark scrim: the TV keyboard opens at once and
         // pushes the box up over the busy movie page, which showed through
         // a see-through box.
-        Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.85f)), contentAlignment = Alignment.Center) {
+        // At the top: the Chromecast's keyboard covers the bottom half of
+        // the screen and hid Save when the box was centered (real TV, 0.32).
+        Box(
+            modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.85f)).padding(top = 24.dp),
+            contentAlignment = Alignment.TopCenter
+        ) {
             Column(
                 modifier = Modifier
                     .width(600.dp)

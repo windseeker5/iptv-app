@@ -81,14 +81,20 @@ object PlayerIcons {
 }
 
 object RailIcons {
-    // Filled heart (Material "favorite"): "Loved by friends" captions.
+    // Filled heart (Material "favorite"): "Loved by friends" captions and
+    // the Love button once loved.
     val Heart: ImageVector = strokeIcon("Heart") {
+        addPath(pathData = addPathNodes(HEART_PATH), fill = SolidColor(Color.Black))
+    }
+
+    // The same heart as an outline: the Love button before it's pressed.
+    val HeartOutline: ImageVector = strokeIcon("HeartOutline") {
         addPath(
-            pathData = addPathNodes(
-                "M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09" +
-                    "C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"
-            ),
-            fill = SolidColor(Color.Black)
+            pathData = addPathNodes(HEART_PATH),
+            fill = null,
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 2f,
+            strokeLineJoin = StrokeJoin.Round
         )
     }
 
@@ -308,6 +314,10 @@ object RailIcons {
         }
     }
 }
+
+private const val HEART_PATH =
+    "M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09" +
+        "C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"
 
 private fun PathBuilder.roundedSquare(x: Float, y: Float, size: Float, corner: Float) {
     moveTo(x + corner, y)

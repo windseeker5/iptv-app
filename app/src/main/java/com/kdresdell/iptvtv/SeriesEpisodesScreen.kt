@@ -206,11 +206,11 @@ private fun SeriesHeader(
                 Text(text = description, style = MaterialTheme.typography.bodyMedium, color = bodyColor, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                PrimaryActionButton(
-                    text = if (isLoved) "✓  Loved it" else "Loved it",
+                LoveButton(
+                    isLoved = isLoved,
                     onClick = onToggleLoved,
-                    onDirectionDown = onLovedDown,
-                    compact = true
+                    size = 40.dp,
+                    onDirectionDown = onLovedDown
                 )
                 if (lovedBy.isNotBlank()) LovedByLine(lovedBy)
             }
