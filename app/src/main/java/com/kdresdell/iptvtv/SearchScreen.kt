@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -51,8 +52,6 @@ import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
-import androidx.tv.material3.IconButton
-import androidx.tv.material3.IconButtonDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.kdresdell.iptvtv.theme.FocusDefaults
@@ -61,9 +60,6 @@ import com.kdresdell.iptvtv.theme.RailIcons
 import com.kdresdell.iptvtv.theme.appCardBorder
 import com.kdresdell.iptvtv.theme.appCardGlow
 import com.kdresdell.iptvtv.theme.appCardScale
-import com.kdresdell.iptvtv.theme.appIconButtonBorder
-import com.kdresdell.iptvtv.theme.appIconButtonGlow
-import com.kdresdell.iptvtv.theme.appIconButtonScale
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -143,7 +139,6 @@ fun SearchScreen(
         if (question.isNullOrBlank() || jpState is JpUiState.Asking) return@ask
         jpState = JpUiState.Asking(question)
         jpVoice?.checking(question)
-        onRecordHistory(query)
         keyboardController?.hide()
         coroutineScope.launch {
             val result = onAskJp(question)
@@ -320,57 +315,27 @@ fun SearchScreen(
             // search field, so the pill list below can scroll instead of
             // running off the bottom of the screen.
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Historique des recherches",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    IconButton(
-                        // Clearing history removes this very button from
-                        // composition (the whole section is conditional on
-                        // history.isNotEmpty()) - if it still has focus when
-                        // that happens, focus loss was resolving somewhere
-                        // unpredictable (observed: the side rail popping
-                        // open over the results underneath). Moving focus
-                        // back to the search field first, synchronously,
-                        // avoids ever losing focus on a node that's about
-                        // to disappear.
-                        onClick = {
-                            focusRequester.requestFocus()
-                            onClearHistory()
-                        },
-                        scale = appIconButtonScale(),
-                        border = appIconButtonBorder(),
-                        glow = appIconButtonGlow(),
-                        // Explicit focused/pressed colors - the IconButton
-                        // default focused container is near-white
-                        // (`colorScheme.onSurface`), which combined with a
-                        // hardcoded icon tint made the icon invisible
-                        // (white-on-white) when focused.
-                        colors = IconButtonDefaults.colors(
-                            containerColor = LocalAppColors.current.surfaceContainer,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                            focusedContainerColor = LocalAppColors.current.selectedSurface,
-                            focusedContentColor = MaterialTheme.colorScheme.onSurface
-                        )
-                    ) {
-                        // No explicit tint - inherits LocalContentColor from
-                        // the IconButton above, so it follows focus state
-                        // instead of staying a fixed color.
-                        Icon(
-                            imageVector = RailIcons.Trash,
-                            contentDescription = "Clear search history",
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
+                Text(
+                    text = "Historique des recherches",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                // Clear sits first in the column, one Down from the search
+                // field, so it's never hard to reach (a trash icon at the far
+                // right of the title row wasn't reachable from the pills).
+                // Clearing removes this very pill (the whole section is
+                // conditional on history.isNotEmpty()): move focus back to the
+                // search field first so focus never lands somewhere random
+                // (observed before: the side rail popping open).
+                ClearHistoryPill(
+                    onClick = {
+                        focusRequester.requestFocus()
+                        onClearHistory()
+                    },
+                    modifier = Modifier.focusRequester(firstHistoryFocus)
+                )
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(history) { index, term ->
+                    items(history) { term ->
                         HistoryPill(
                             term = term,
                             // Same focus-loss fix as the trash button above:
@@ -383,7 +348,6 @@ fun SearchScreen(
                                 focusRequester.requestFocus()
                                 onQueryChange(term)
                             },
-                            modifier = if (index == 0) Modifier.focusRequester(firstHistoryFocus) else Modifier
                         )
                     }
                 }
@@ -585,6 +549,34 @@ private fun SearchField(
 // default's focused-border shape does NOT inherit the `shape` parameter, so
 // without this the focus outline rendered as a small-radius rectangle
 // sitting crooked on top of the fully-rounded fill.
+@Composable
+private fun ClearHistoryPill(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val pillShape = RoundedCornerShape(50)
+    Card(
+        onClick = onClick,
+        modifier = modifier,
+        shape = CardDefaults.shape(pillShape),
+        colors = CardDefaults.colors(
+            containerColor = LocalAppColors.current.surfaceContainer,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            focusedContainerColor = LocalAppColors.current.selectedSurface,
+            focusedContentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        scale = appCardScale(),
+        border = appCardBorder(shape = pillShape),
+        glow = appCardGlow()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(imageVector = RailIcons.Trash, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text(text = "Effacer l’historique", style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
 @Composable
 private fun HistoryPill(term: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val pillShape = RoundedCornerShape(50)

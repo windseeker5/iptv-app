@@ -551,7 +551,9 @@ class CatalogDatabase(context: Context) : SQLiteOpenHelper(context, "catalog.db"
     }
 
     fun searchAll(query: String, limit: Int = 50): List<SearchResult> {
-        val tokens = normalizeForSearch(query).split(Regex("\\s+")).filter { it.isNotBlank() }
+        // Apostrophes split words too: the provider writes "C’est comme ça
+        // que je t’aime" with curly ones, people type "c'est".
+        val tokens = normalizeForSearch(query).split(Regex("[\\s'’‘`´]+")).filter { it.isNotBlank() }
         if (tokens.isEmpty()) return emptyList()
         val whereClause = tokens.joinToString(" AND ") { "name_normalized LIKE ?" }
         val whereArgs = tokens.map { "%$it%" }.toTypedArray()

@@ -120,7 +120,6 @@ fun SearchScreen(
         if (question.isNullOrBlank() || jpState is JpUiState.Asking) return@ask
         jpState = JpUiState.Asking(question)
         jpVoice?.checking(question)
-        recordSearch()
         keyboard?.hide()
         focusManager.clearFocus()
         scope.launch {
