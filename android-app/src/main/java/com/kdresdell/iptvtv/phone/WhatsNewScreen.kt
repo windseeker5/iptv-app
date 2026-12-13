@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -58,9 +59,14 @@ data class WhatsNewRow(
     val series: List<SeriesShow> = emptyList()
 )
 
-data class WhatsNewContent(val english: List<WhatsNewRow>, val french: List<WhatsNewRow>) {
+data class WhatsNewContent(
+    val english: List<WhatsNewRow>,
+    val french: List<WhatsNewRow>,
+    // "Loved by friends", first in both languages (see FriendsLoved).
+    val friends: List<FriendMatch> = emptyList()
+) {
     val isEmpty: Boolean
-        get() = english.isEmpty() && french.isEmpty()
+        get() = english.isEmpty() && french.isEmpty() && friends.isEmpty()
 
     companion object {
         fun load(db: CatalogDatabase): WhatsNewContent {
@@ -72,7 +78,8 @@ data class WhatsNewContent(val english: List<WhatsNewRow>, val french: List<What
             ).filter { it.movies.isNotEmpty() || it.series.isNotEmpty() }
             return WhatsNewContent(
                 english = rows("en", listOf("Hot movies", "Hot series", "New movies", "New series")),
-                french = rows("fr", listOf("Films populaires", "Séries populaires", "Nouveaux films", "Nouvelles séries"))
+                french = rows("fr", listOf("Films populaires", "Séries populaires", "Nouveaux films", "Nouvelles séries")),
+                friends = FriendsLoved.matches()
             )
         }
     }
@@ -125,6 +132,7 @@ fun WhatsNewScreen(
                         FilterChip(selected = french, onClick = { french = true }, label = { Text("Français") })
                     }
                 }
+                friendsRow(data.friends, savedMovies, savedSeries, onToggleMovieFavorite, onToggleSeriesFavorite, { onPlay(api.vodNowPlaying(it)) }, onOpenSeries)
                 if (rows.isEmpty()) {
                     item { CenteredNote(if (french) "Aucun titre français de ces listes dans ton catalogue pour l'instant." else "None of this week's English titles are in your catalog yet.") }
                 }
@@ -175,6 +183,50 @@ private fun DiscoverStatusRow(status: SyncPrefs.WhatsStatus, refreshing: Boolean
         }
         TextButton(onClick = { if (!refreshing) onRefresh() }, enabled = !refreshing) {
             Text(if (refreshing) "Refreshing..." else "Refresh")
+        }
+    }
+}
+
+// What friends (and you) loved, newest first, movies and series mixed, with
+// their names under each poster instead of the IMDb score.
+private fun LazyListScope.friendsRow(
+    picks: List<FriendMatch>,
+    savedMovies: Set<Int>,
+    savedSeries: Set<Int>,
+    onToggleMovie: (VodStream) -> Unit,
+    onToggleSeries: (SeriesShow) -> Unit,
+    onOpenMovie: (VodStream) -> Unit,
+    onOpenSeries: (SeriesShow) -> Unit
+) {
+    if (picks.isEmpty()) return
+    item {
+        PosterRow("Loved by friends") {
+            items(picks, key = { m -> m.movie?.let { "m${it.streamId}" } ?: "s${m.series!!.seriesId}" }) { m ->
+                val names = FriendsLoved.namesLabel(m.pick.names)
+                val movie = m.movie
+                val show = m.series
+                if (movie != null) {
+                    PosterWithCaption(
+                        title = movie.name,
+                        cover = movie.streamIcon,
+                        imdbRating = 0.0,
+                        isSaved = movie.streamId in savedMovies,
+                        onOpen = { onOpenMovie(movie) },
+                        onToggleSaved = { onToggleMovie(movie) },
+                        lovedBy = names
+                    )
+                } else if (show != null) {
+                    PosterWithCaption(
+                        title = show.name,
+                        cover = show.cover,
+                        imdbRating = 0.0,
+                        isSaved = show.seriesId in savedSeries,
+                        onOpen = { onOpenSeries(show) },
+                        onToggleSaved = { onToggleSeries(show) },
+                        lovedBy = names
+                    )
+                }
+            }
         }
     }
 }
@@ -254,7 +306,8 @@ private fun PosterWithCaption(
     imdbRating: Double,
     isSaved: Boolean,
     onOpen: () -> Unit,
-    onToggleSaved: () -> Unit
+    onToggleSaved: () -> Unit,
+    lovedBy: String = ""
 ) {
     val shown = displayTitle(title)
     Column(
@@ -289,7 +342,18 @@ private fun PosterWithCaption(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        if (imdbRating > 0) {
+        if (lovedBy.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Favorite, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                Text(
+                    text = lovedBy,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        } else if (imdbRating > 0) {
             Text(
                 text = String.format(Locale.US, "IMDb %.1f", imdbRating),
                 style = MaterialTheme.typography.labelMedium,
@@ -313,7 +377,8 @@ internal fun CenteredNote(text: String) {
 
 // "EN - Moana (2026)" / "FR - Dune (2024) VOSTFR" / "QC - Loups-Garous (2024)"
 // -> "Moana" / "Dune" / "Loups-Garous". Same as the TV app.
-private val LANGUAGE_PREFIX = Regex("^(?:EN|FR|QC)[ :.\\-]+")
+// Friends' row: any provider code too ("NF - ", "NF-DO - "), as on the TV.
+private val LANGUAGE_PREFIX = Regex("^(?:[A-Z0-9]{2,5}(?:-[A-Z0-9]{2,5})?\\s+[-|]\\s+|(?:EN|FR|QC)[ :.\\-]+)")
 private val TRAILING_TAGS = Regex("(\\s*\\([^)]*\\))+\\s*$")
 
 private fun displayTitle(raw: String): String {

@@ -157,7 +157,7 @@ private val preferSoftwareAvcSelector = MediaCodecSelector { mimeType, requiresS
 // same way YouTube behaves. Leaving the player keeps the TV playing; "Stop
 // casting" (here or in the Cast dialog) ends it and resumes on the phone.
 @Composable
-fun PlayerScreen(item: NowPlaying, db: CatalogDatabase, api: XtreamApi, onBack: () -> Unit) {
+fun PlayerScreen(item: NowPlaying, db: CatalogDatabase, api: XtreamApi, login: ProviderCredentials, onBack: () -> Unit) {
     val context = LocalContext.current
     val player = remember { buildPlayer(context) }
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -342,6 +342,9 @@ fun PlayerScreen(item: NowPlaying, db: CatalogDatabase, api: XtreamApi, onBack: 
     val onStopCasting = { castContext?.sessionManager?.endCurrentSession(true); Unit }
     // Not while casting: the TV plays its own copy of the stream.
     val canPickTracks = !item.isLive && castDeviceName == null
+    // Movies get the heart here: on the phone a movie plays as soon as it's
+    // tapped, there's no movie page (series have theirs on the episode list).
+    val lovable = item.kind == CatalogKind.VOD
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         if (isLandscape) {
@@ -351,6 +354,7 @@ fun PlayerScreen(item: NowPlaying, db: CatalogDatabase, api: XtreamApi, onBack: 
                     modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (lovable) LoveButton(FriendsLoved.MOVIE, item.title, 0, login, idleTint = Color.White)
                     if (canPickTracks) TracksButton { showTrackPicker = true }
                     if (castContext != null) CastButton()
                 }
@@ -372,6 +376,7 @@ fun PlayerScreen(item: NowPlaying, db: CatalogDatabase, api: XtreamApi, onBack: 
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
+                    if (lovable) LoveButton(FriendsLoved.MOVIE, item.title, 0, login, idleTint = Color.White)
                     if (canPickTracks) TracksButton { showTrackPicker = true }
                     if (castContext != null) CastButton()
                 }
@@ -382,6 +387,9 @@ fun PlayerScreen(item: NowPlaying, db: CatalogDatabase, api: XtreamApi, onBack: 
                     onStopCasting,
                     Modifier.fillMaxWidth().aspectRatio(16f / 9f)
                 )
+                if (lovable) {
+                    LovedByLine(FriendsLoved.MOVIE, item.title, 0, Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp))
+                }
                 PlayerInfoPanel(item = item, db = db, api = api, modifier = Modifier.weight(1f))
             }
         }

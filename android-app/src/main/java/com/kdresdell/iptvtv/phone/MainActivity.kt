@@ -130,6 +130,7 @@ private fun App() {
     val api = remember(credentials) { XtreamApi(credentials) }
     val db = remember { CatalogDatabase(context) }
     val syncPrefs = remember { SyncPrefs(context) }
+    remember { FriendsLoved.init(context, db, syncPrefs) }
     // catalogReady: there's a local list to show (so a refresh can run on
     // top of the app instead of replacing it). syncProgress/syncError drive
     // the SyncScreen; catalogVersion bumps after each successful sync so
@@ -213,6 +214,8 @@ private fun App() {
             syncProgress = SyncProgress(6, total, "Downloading What's Hot and IMDb scores...")
             syncWhats()
             if (downloadRatings()) syncPrefs.markRatingsSynced()
+            FriendsLoved.refreshIfStale(credentials, force = true)
+            FriendsLoved.rematchIfNeeded()
             catalogReady = true
             catalogVersion++
         } catch (e: XtreamApiException) {
@@ -226,6 +229,8 @@ private fun App() {
     // background once a day (or if a DB upgrade dropped them).
     LaunchedEffect(catalogReady) {
         if (!catalogReady) return@LaunchedEffect
+        FriendsLoved.refreshIfStale(credentials)
+        FriendsLoved.rematchIfNeeded()
         val noLists = withContext(Dispatchers.IO) { !db.hasWhatsMatches() }
         if ((noLists || syncPrefs.isWhatsStale()) && syncWhats()) catalogVersion++
         val missing = withContext(Dispatchers.IO) { !db.hasImdbRatings() }
@@ -344,10 +349,11 @@ private fun App() {
             val homeState = rememberSaveableStateHolder()
 
             when (val current = screen) {
-                is PhoneScreen.Player -> PlayerScreen(item = current.item, db = db, api = api, onBack = { screen = PhoneScreen.Home })
+                is PhoneScreen.Player -> PlayerScreen(item = current.item, db = db, api = api, login = credentials, onBack = { screen = PhoneScreen.Home })
                 is PhoneScreen.Episodes -> EpisodePickerScreen(
                     series = current.series,
                     api = api,
+                    login = credentials,
                     onPlay = { screen = PhoneScreen.Player(it) },
                     onBack = { screen = PhoneScreen.Home }
                 )
@@ -601,8 +607,13 @@ private fun HomeTabs(
                 )
                 Section.WHATS_NEW -> {
                     var whatsNew by remember { mutableStateOf<LoadState<WhatsNewContent>>(LoadState.Loading) }
-                    LaunchedEffect(catalogVersion) {
+                    LaunchedEffect(catalogVersion, FriendsLoved.version) {
                         whatsNew = LoadState.Success(withContext(Dispatchers.IO) { WhatsNewContent.load(db) })
+                    }
+                    // A friend may have loved something since: at most every few minutes.
+                    LaunchedEffect(Unit) {
+                        FriendsLoved.refreshIfStale(credentials)
+                        FriendsLoved.rematchIfNeeded()
                     }
                     WhatsNewScreen(
                         state = whatsNew,
