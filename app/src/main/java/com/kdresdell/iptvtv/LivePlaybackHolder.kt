@@ -99,6 +99,13 @@ class LivePlaybackHolder(context: Context) {
                 Player.STATE_BUFFERING -> if (currentStreamId != null) {
                     handler.postDelayed(stallRunnable, STALL_TIMEOUT_MS)
                 }
+                // A live channel never "ends": the provider closed the
+                // connection (seen on the office Chromecast, 2026-12-13:
+                // decoder "Input EOS", picture frozen on the last frame for
+                // 15 min, no error, no buffering). Reconnect right away.
+                Player.STATE_ENDED -> if (currentStreamId != null) {
+                    onStreamLost("stream ended by the provider", quick = true)
+                }
                 else -> {}
             }
         }
@@ -118,7 +125,7 @@ class LivePlaybackHolder(context: Context) {
         connection = LiveConnection.Reconnecting
     }
 
-    private fun onStreamLost(reason: String) {
+    private fun onStreamLost(reason: String, quick: Boolean = false) {
         if (currentStreamId == null || released) return
         if (connection == LiveConnection.GaveUp) return
         if (connection == LiveConnection.Ok) {
@@ -133,7 +140,7 @@ class LivePlaybackHolder(context: Context) {
             return
         }
         val delays = longArrayOf(3_000L, 5_000L, 10_000L, 20_000L)
-        val delay = delays.getOrElse(attempt) { 30_000L }
+        val delay = if (quick && attempt == 0) 500L else delays.getOrElse(attempt) { 30_000L }
         attempt++
         handler.removeCallbacks(retryRunnable)
         handler.postDelayed(retryRunnable, delay)
