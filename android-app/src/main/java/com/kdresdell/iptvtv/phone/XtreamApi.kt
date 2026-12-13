@@ -429,7 +429,7 @@ class XtreamApi(private val credentials: ProviderCredentials) {
         )
     }
 
-    fun episodeNowPlaying(series: SeriesShow, episode: SeriesEpisode): NowPlaying {
+    fun episodeNowPlaying(series: SeriesShow, episode: SeriesEpisode, playlist: List<SeriesEpisode> = emptyList()): NowPlaying {
         val url = seriesEpisodeUrl(episode.episodeId, episode.containerExtension)
         return NowPlaying(
             title = "${series.name} S${episode.season}E${episode.episodeNum}",
@@ -438,7 +438,10 @@ class XtreamApi(private val credentials: ProviderCredentials) {
             kind = CatalogKind.SERIES,
             itemId = series.seriesId,
             posterUrl = series.cover,
-            categoryId = series.categoryId
+            categoryId = series.categoryId,
+            episodeId = episode.episodeId,
+            series = series,
+            playlist = playlist
         )
     }
 

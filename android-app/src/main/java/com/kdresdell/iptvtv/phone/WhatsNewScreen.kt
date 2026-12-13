@@ -213,7 +213,8 @@ private fun LazyListScope.friendsRow(
                         isSaved = movie.streamId in savedMovies,
                         onOpen = { onOpenMovie(movie) },
                         onToggleSaved = { onToggleMovie(movie) },
-                        lovedBy = names
+                        lovedBy = names,
+                        movieId = movie.streamId
                     )
                 } else if (show != null) {
                     PosterWithCaption(
@@ -248,7 +249,8 @@ private fun LazyListScope.movieRow(
                     imdbRating = movie.imdbRating,
                     isSaved = movie.streamId in saved,
                     onOpen = { onOpen(movie) },
-                    onToggleSaved = { onToggleSaved(movie) }
+                    onToggleSaved = { onToggleSaved(movie) },
+                    movieId = movie.streamId
                 )
             }
         }
@@ -307,7 +309,8 @@ private fun PosterWithCaption(
     isSaved: Boolean,
     onOpen: () -> Unit,
     onToggleSaved: () -> Unit,
-    lovedBy: String = ""
+    lovedBy: String = "",
+    movieId: Int = 0
 ) {
     val shown = displayTitle(title)
     Column(
@@ -316,7 +319,7 @@ private fun PosterWithCaption(
     ) {
         Box {
             Box(modifier = Modifier.clip(MaterialTheme.shapes.medium).clickable(onClick = onOpen)) {
-                Poster(imageUrl = cover, fallbackText = shown, size = WhatsNewPosterSize, isLogo = false)
+                Poster(imageUrl = cover, fallbackText = shown, size = WhatsNewPosterSize, isLogo = false, movieId = movieId)
             }
             Box(
                 modifier = Modifier

@@ -129,7 +129,8 @@ fun AllScreen(
                             isSaved = movie.streamId in saved,
                             saveLabel = "My Library",
                             onClick = { onPlay(api.vodNowPlaying(movie)) },
-                            onToggleSaved = { onToggleMovieFavorite(movie) }
+                            onToggleSaved = { onToggleMovieFavorite(movie) },
+                            movieId = movie.streamId
                         )
                     }
                 }
@@ -260,7 +261,8 @@ private fun BrowseRow(
     isSaved: Boolean,
     saveLabel: String,
     onClick: () -> Unit,
-    onToggleSaved: () -> Unit
+    onToggleSaved: () -> Unit,
+    movieId: Int = 0
 ) {
     Row(
         modifier = Modifier
@@ -270,7 +272,7 @@ private fun BrowseRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Poster(imageUrl = imageUrl, fallbackText = title, size = if (isLogo) BrowseLogoSize else BrowsePosterSize, isLogo = isLogo)
+        Poster(imageUrl = imageUrl, fallbackText = title, size = if (isLogo) BrowseLogoSize else BrowsePosterSize, isLogo = isLogo, movieId = movieId)
         Text(
             title,
             style = MaterialTheme.typography.bodyLarge,

@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -12,10 +14,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -27,6 +31,8 @@ import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
@@ -47,7 +53,8 @@ fun MediaRow(
     onClick: () -> Unit,
     onRemove: () -> Unit,
     imageSize: DpSize = PosterSize,
-    imageIsLogo: Boolean = false
+    imageIsLogo: Boolean = false,
+    movieId: Int = 0
 ) {
     Row(
         modifier = Modifier
@@ -57,7 +64,7 @@ fun MediaRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.Top
     ) {
-        Poster(imageUrl = imageUrl, fallbackText = title, size = imageSize, isLogo = imageIsLogo)
+        Poster(imageUrl = imageUrl, fallbackText = title, size = imageSize, isLogo = imageIsLogo, movieId = movieId)
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = title,
@@ -99,7 +106,7 @@ fun MediaRow(
 }
 
 @Composable
-fun Poster(imageUrl: String, fallbackText: String, size: DpSize, isLogo: Boolean) {
+fun Poster(imageUrl: String, fallbackText: String, size: DpSize, isLogo: Boolean, movieId: Int = 0) {
     // Blank URL, or one that fails to load, shows the title's first letter
     // instead of an empty box.
     val fallback: @Composable () -> Unit = {
@@ -158,5 +165,56 @@ fun Poster(imageUrl: String, fallbackText: String, size: DpSize, isLogo: Boolean
                 error = { fallback() }
             )
         }
+        if (movieId > 0) MovieWatchMarks(movieId)
+    }
+}
+
+// A thin bar in the app's color: how far into a movie or episode you are
+// (WatchHistory). Same as the TV app.
+@Composable
+fun WatchProgressBar(fraction: Float, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .height(4.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(Color.White.copy(alpha = 0.25f))
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                .height(4.dp)
+                .background(MaterialTheme.colorScheme.primary)
+        )
+    }
+}
+
+// A check in a small circle: a movie or episode you finished (WatchHistory).
+@Composable
+fun WatchedBadge(modifier: Modifier = Modifier, size: Dp = 26.dp) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primary),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            Icons.Filled.Check,
+            contentDescription = "Watched",
+            tint = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier.size(size * 0.7f)
+        )
+    }
+}
+
+// Movie posters: the check once you finished it, else the progress bar
+// along the bottom once you started it.
+@Composable
+fun BoxScope.MovieWatchMarks(movieId: Int) {
+    val watch = WatchHistory.get(WatchHistory.MOVIE, movieId) ?: return
+    if (watch.watched) {
+        WatchedBadge(modifier = Modifier.align(Alignment.BottomStart).padding(6.dp), size = 22.dp)
+    } else if (watch.fraction > 0.01f) {
+        WatchProgressBar(watch.fraction, modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(6.dp))
     }
 }

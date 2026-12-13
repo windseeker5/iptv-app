@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
@@ -110,6 +111,7 @@ fun MyLibraryScreen(
                     onClick = {
                         onPlay(api.vodNowPlaying(movie))
                     },
+                    movieId = movie.streamId,
                     onRemove = { removeWithUndo(movie.name) { onRemoveMovie(movie) } }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -141,6 +143,22 @@ private fun SectionHeader(title: String, count: Int) {
         style = MaterialTheme.typography.titleLarge,
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)
     )
+}
+
+// Index of the episode to land on: the most recently played one if it was
+// left part-way, else the one right after it (staying on the last episode
+// if the whole series is done). 0 when nothing was watched yet. Same rule
+// as the TV app's episode page.
+private fun resumeIndex(episodes: List<SeriesEpisode>): Int {
+    var best = -1
+    var bestAt = 0L
+    episodes.forEachIndexed { i, ep ->
+        val e = WatchHistory.get(WatchHistory.EPISODE, ep.episodeId) ?: return@forEachIndexed
+        if (e.updatedAt > bestAt) { bestAt = e.updatedAt; best = i }
+    }
+    if (best < 0) return 0
+    val last = WatchHistory.get(WatchHistory.EPISODE, episodes[best].episodeId)
+    return if (last?.watched == true) minOf(best + 1, episodes.lastIndex) else best
 }
 
 @Composable
@@ -179,19 +197,33 @@ fun EpisodePickerScreen(
         when (val state = episodes) {
             is LoadState.Loading -> Text("Loading episodes...", modifier = Modifier.padding(16.dp))
             is LoadState.Error -> Text("Error: ${state.message}", modifier = Modifier.padding(16.dp))
-            is LoadState.Success -> LazyColumn(modifier = Modifier.fillMaxSize()) {
-                items(state.data) { episode ->
-                    Text(
-                        text = "S${episode.season}E${episode.episodeNum} - ${episode.title}",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                onPlay(
-                                    api.episodeNowPlaying(series, episode)
+            is LoadState.Success -> {
+                val all = state.data
+                // Opens on where you are in the series (see resumeIndex).
+                val listState = rememberLazyListState(initialFirstVisibleItemIndex = resumeIndex(all))
+                LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                    items(all, key = { it.episodeId }) { episode ->
+                        val watch = WatchHistory.get(WatchHistory.EPISODE, episode.episodeId)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onPlay(api.episodeNowPlaying(series, episode, all)) }
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                if (watch?.watched == true) WatchedBadge(size = 22.dp)
+                                Text(
+                                    text = "S${episode.season}E${episode.episodeNum} - ${episode.title}",
+                                    color = if (watch?.watched == true) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
                                 )
                             }
-                            .padding(16.dp)
-                    )
+                            // Started but not finished: how far in you are.
+                            if (watch != null && !watch.watched && watch.fraction > 0.01f) {
+                                WatchProgressBar(watch.fraction, modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+                    }
                 }
             }
         }

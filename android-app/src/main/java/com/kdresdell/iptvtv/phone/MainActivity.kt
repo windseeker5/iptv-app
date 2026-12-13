@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -131,6 +132,7 @@ private fun App() {
     val db = remember { CatalogDatabase(context) }
     val syncPrefs = remember { SyncPrefs(context) }
     remember { FriendsLoved.init(context, db, syncPrefs) }
+    remember { WatchHistory.init(context) }
     // catalogReady: there's a local list to show (so a refresh can run on
     // top of the app instead of replacing it). syncProgress/syncError drive
     // the SyncScreen; catalogVersion bumps after each successful sync so
@@ -342,14 +344,34 @@ private fun App() {
                 }
             }
 
-            BackHandler(enabled = screen != PhoneScreen.Home) { screen = PhoneScreen.Home }
+            // Back from an episode goes to its series' list (where you are
+            // now shows), everything else to the home tabs.
+            val goBack: () -> Unit = {
+                val current = screen
+                screen = if (current is PhoneScreen.Player && current.item.series != null) {
+                    PhoneScreen.Episodes(current.item.series)
+                } else {
+                    PhoneScreen.Home
+                }
+            }
+            BackHandler(enabled = screen != PhoneScreen.Home) { goBack() }
             // Keeps HomeTabs' saveable state (current section, the All
             // screen's category, scroll positions) while the player or
             // episode picker is on screen, so Back returns to where you were.
             val homeState = rememberSaveableStateHolder()
 
             when (val current = screen) {
-                is PhoneScreen.Player -> PlayerScreen(item = current.item, db = db, api = api, login = credentials, onBack = { screen = PhoneScreen.Home })
+                // Keyed: the next episode gets a fresh player screen.
+                is PhoneScreen.Player -> key(current.item) {
+                    PlayerScreen(
+                        item = current.item,
+                        db = db,
+                        api = api,
+                        login = credentials,
+                        onBack = goBack,
+                        onPlayNext = { screen = PhoneScreen.Player(it) }
+                    )
+                }
                 is PhoneScreen.Episodes -> EpisodePickerScreen(
                     series = current.series,
                     api = api,
