@@ -15,12 +15,12 @@ val localProperties = Properties().apply {
 
 android {
     namespace = "com.kdresdell.iptvtv"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.kdresdell.iptvtv"
         minSdk = 23
-        targetSdk = 35
+        targetSdk = 36 // Google Play requires Android 16 (API 36) since Aug 31 2026
         versionCode = 39
         versionName = "0.33"
     }
@@ -64,6 +64,22 @@ android {
         jvmTarget = "17"
     }
 
+    // Two versions from the same code:
+    //  apk  = today's sideload build, updates itself from omt.dresdell.com (assembleApkRelease)
+    //  play = Google Play build, updates go through the Play Store (bundlePlayRelease)
+    // Same package name and signing key, so a phone can move from one to the other.
+    flavorDimensions += "store"
+    productFlavors {
+        create("apk") {
+            dimension = "store"
+            buildConfigField("boolean", "PLAY_STORE", "false")
+        }
+        create("play") {
+            dimension = "store"
+            buildConfigField("boolean", "PLAY_STORE", "true")
+        }
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -85,6 +101,8 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-rtsp:1.4.1")
     implementation("androidx.media3:media3-ui:1.4.1")
     implementation("io.coil-kt:coil-compose:2.6.0")
+    // Play Store "update now" screen (play version; harmless in the apk one)
+    implementation("com.google.android.play:app-update:2.1.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
 }
