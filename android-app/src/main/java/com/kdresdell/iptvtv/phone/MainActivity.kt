@@ -279,7 +279,9 @@ private fun App() {
         }
     }
     val installUpdate: (UpdateInfo) -> Unit = { info ->
-        scope.launch {
+        // Play version: Google Play installs the update (see PlayStoreUpdate)
+        if (BuildConfig.PLAY_STORE) PlayStoreUpdate.start(context)
+        else scope.launch {
             updateState = UpdateState.Downloading(info)
             try {
                 val apk = updateChecker.downloadApk(context, info)

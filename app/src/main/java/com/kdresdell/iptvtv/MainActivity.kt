@@ -253,7 +253,10 @@ class MainActivity : ComponentActivity() {
             }
             val onUpdateClick: () -> Unit = {
                 val update = availableUpdate
-                if (update != null) {
+                if (update != null && BuildConfig.PLAY_STORE) {
+                    // Play version: Google Play installs the update (see PlayStoreUpdate)
+                    PlayStoreUpdate.start(context)
+                } else if (update != null) {
                     val checker = UpdateChecker()
                     coroutineScope.launch {
                         try {
