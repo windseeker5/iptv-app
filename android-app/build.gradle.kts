@@ -74,6 +74,8 @@ android {
         create("play") {
             dimension = "store"
             buildConfigField("boolean", "PLAY_STORE", "true")
+            // Play's automatic protection needs Android 7+; Android 6 boxes keep the apk build
+            minSdk = 24
         }
     }
 
